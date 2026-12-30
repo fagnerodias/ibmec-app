@@ -197,7 +197,7 @@ function envia_(d, tipo, us, msg, comEmail, longo) {
     var l = d.log.mail || {}; if (l.d !== d.hoje) l = { d: d.hoje, n: 0 };
     if (l.n >= MAX_EMAILS_DIA || MailApp.getRemainingDailyQuota() < 5) return;
     var ag = ler_('professor/agenda') || {};
-    MailApp.sendEmail({ to: b.users[u].email, name: 'App das aulas · IBMEC (automático)', subject: '[App das aulas] ' + msg.titulo,
+    MailApp.sendEmail({ to: b.users[u].email, name: 'App das aulas · Prof. Fagner Dias (automático)', subject: '[App das aulas] ' + msg.titulo,
       body: (longo || msg.corpo) + '\n\n' + (ag.link ? 'Abrir o app: ' + ag.link + '#' + msg.ir + '\n\n' : '') + (tipo === 'aviso' ? 'Aviso do Prof. Fagner Dias, enviado automaticamente pelo app' : 'Mensagem automática do app das aulas do Prof. Fagner Dias') + '. Você recebe por e-mail porque pediu, em Ajustes, e porque os alertas do celular não estão ligados. Para parar, desmarque essa opção em Ajustes.' });
     l.n++; d.log.mail = l; d.mexeu = true; emails++;
   });

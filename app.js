@@ -809,6 +809,7 @@ async function entradaAluno(){
 const lerHash=()=>{const h=decodeURIComponent(location.hash.slice(1));if(h)history.replaceState(null,'',location.pathname+location.search);return h};
 async function irPara(r){
   if(!r||!/^[a-z]+(-[\w-]+)?$/.test(r))return;
+  if(r==='uso')return on.uso();
   const[a,b]=[r.split('-')[0],r.slice(r.indexOf('-')+1)];
   if(a==='entrar'){if(S.papel==='aluno'&&S.tela==='entrada'&&D[b]){S.escolha=b;render()}return}
   if(S.papel==='aluno'&&S.tela!=='entrada'&&S.tela!=='espera'){
@@ -861,7 +862,7 @@ function render(){
 }
 function moldura(corpo,nav,semnav,t){return `<div class="app${semnav?' semnav':''}${t?' t-'+t:''}">${corpo}${nav||''}</div>`}
 function navBar(itens,atual){return `<nav class="nav n${itens.length}">${itens.map(([k,lb,ic,bd])=>`<button data-act="tab" data-t="${k}" class="${atual===k?'on':''}">${modelo()==='video'?icg(k,25):ic}<span class="nl">${lb}</span>${bd?`<span class="badge">${bd}</span>`:''}</button>`).join('')}</nav>`}
-const capaMarca=()=>`<h1 class="marca5">IBMEC</h1><div style="font-weight:600;font-size:17px;margin-top:-6px">Prof. Fagner Dias</div><span class="selo">da pergunta à decisão</span>`;
+const capaMarca=()=>`<h1 class="marca5">Prof. Fagner Dias</h1><div style="font-weight:600;font-size:16px;margin-top:-6px">Aulas no IBMEC</div><span class="selo">da pergunta à decisão</span>`;
 
 /* ─── entrada com a conta Google ─── */
 function vLogin(){
@@ -870,7 +871,7 @@ function vLogin(){
    ${capaMarca()}
    <p class="sub">Aulas, pílulas, esquenta, avisos e quiz de saída de Análise Multivariada, Econometria I e Métodos Preditivos.</p>
    <button class="btn esc" style="width:100%;max-width:340px" data-act="google"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Entrar com a conta Google</button>
-   <p class="mut peq" style="max-width:320px">Use o Gmail que você vai usar no semestre. O professor autoriza o acesso depois do seu pedido.</p>
+   <p class="mut peq" style="max-width:320px">Use o Gmail que você vai usar no semestre. O professor autoriza o acesso depois do seu pedido.</p>${cartaoUso()}
   </div>${insta()}`,'',true);
 }
 function sairBtn(){return `<button class="lk" style="align-self:center;color:var(--mute);font-size:14px" data-act="sair">Sair da conta${S.email?' ('+esc(S.email)+')':''}</button>`}
@@ -905,7 +906,7 @@ function vEspera(){
   const t=rec?['Acesso não autorizado','O professor não confirmou esta inscrição. Se for engano, fale com ele na aula.']:enc?['Acesso encerrado','O semestre desta turma foi encerrado.']:['Pedido enviado','Assim que o professor autorizar, você verá as aulas de '+(D[ins.disciplina]?.nome||'sua disciplina')+'.'];
   return moldura(`<div class="capa"><img src="${rec||enc?IMG.maos:IMG.joinha}" alt="Prof. Fagner Dias"><h1>${t[0]}</h1><p class="sub">${esc(t[1])}</p>
    <div class="card" style="width:100%;text-align:left"><div class="chip">${dot(ins.disciplina||'mu')}${esc(D[ins.disciplina]?.nome||'')}</div><div style="font-weight:600;margin-top:4px">${esc(ins.nome||'')}</div><div class="mut peq">Matrícula ${esc(ins.matricula||'')}</div></div>
-   ${rec||enc?'':'<button class="btn esc" style="width:100%" data-act="verificar">Verificar de novo</button>'}
+   ${rec||enc?'':'<button class="btn esc" style="width:100%" data-act="verificar">Verificar de novo</button>'+cartaoUso()}
    <button class="lk" data-act="refazer">Corrigir os dados ou trocar de disciplina</button>${S.demo||S.previa?'':sairBtn()}</div>${insta()}`,'',true);
 }
 
@@ -948,7 +949,7 @@ function vAluno(){
   const nav=navBar([['inicio',MODELOS[modelo()].aba,I.casa],['aulas','Aulas',I.lista],['estudar','Estudar',I.estudo],['msg','Mural',I.mural,n.tot||''],['cal','Agenda',I.cal]],sec);
   return moldura((S.previa?faixaPrevia():'')+cabAluno()+c,nav,false,t);
 }
-function banda(extra){return cab5(`<span class="av"><img src="${IMG.rosto}" alt=""></span><span class="cabm"><b>IBMEC · Prof. Fagner Dias</b><small>${S.papel==='prof'?S.demo?'central do professor, demonstração':'central do professor':D[S.disc]?D[S.disc].curto:''}</small></span>`,`<span class="cabi">${extra||''}</span>`)}
+function banda(extra){return cab5(`<span class="av"><img src="${IMG.rosto}" alt=""></span><span class="cabm"><b>Prof. Fagner Dias</b><small>${S.papel==='prof'?S.demo?'central do professor, demonstração':'central do professor':D[S.disc]?D[S.disc].curto:''}</small></span>`,`<span class="cabi">${extra||''}</span>`)}
 function cabAluno(){return ['inicio','aula'].includes(S.tela)?'':cab5(`<span class="cabm"><b>${D[S.disc].nome}</b></span>`,`<span class="cabi">${iconesAluno()}</span>`)}
 function proxAula(d){const t=hoje();return L.find(x=>x.d===d&&x.kind==='aula'&&x.date>=t)}
 const chamadaAberta=id=>{const c=(S.cfg[id]||{}).chamada;return c&&c.ate>Date.now()?c.h:0};
@@ -977,7 +978,7 @@ function vListaAulas(d,aluno){
   const mini=s=>s.replace('<svg','<svg width="14" height="14" style="vertical-align:-2px"');
   return `<div><h1>${aluno?'Aulas':'Agenda 2027.1'}</h1><p class="mut peq" style="margin-top:4px">Toque numa aula para abrir. <span class="legic"><span>${mini(I.pil)} pílula</span> <span>${mini(I.video)} vídeo</span> <span>${mini(I.quiz)} quiz</span></span></p>
   ${aluno?'':segDisc('filtro',S.filtro)}
-  <div class="lista">${h}</div></div>`;
+  ${aluno&&!usoVisto()?cartaoUso():''}<div class="lista">${h}</div></div>`;
 }
 const segDisc=(act,atual,semTodas)=>`<div class="seg" style="margin-top:10px">${[...(semTodas?[]:[['todas','Todas']]),...Object.entries(D).map(([k,d])=>[k,d.curto])].map(([k,v])=>`<button data-act="${act}" data-f="${k}" class="${atual===k?'on':''}">${v}</button>`).join('')}</div>`;
 function vCal(d){
@@ -1034,6 +1035,8 @@ function vQuiz(x){
 const PL=window.PIL?PIL.lista:{};if(window.PIL)PIL.capiSrc=IMG.pergunta;
 const visivel=id=>PL[id]&&!(S.papel==='aluno'&&(S.cfg[id]||{}).pilulaOculta);
 function pilulasDe(d){return L.filter(x=>x.d===d&&visivel(x.id)).map(x=>x.id)}
+const usoVisto=()=>{try{return !!localStorage.getItem('ibmec-uso')}catch(e){return false}};
+const cartaoUso=()=>PL.uso?`<button class="card usoc" data-act="uso"><img src="icone-192.png" alt=""><span><b>Como usar o app</b><small>${PIL.tempo('uso').replace(/ s$/,'')}, com a voz do professor</small></span>${I.play}</button>`:'';
 const capaP=id=>`<button class="pcapa" data-act="pilula" data-a="${id}" aria-label="Assistir à pílula: ${esc(PL[id].chamada)}"><canvas data-capa="${id}"></canvas><span>${I.play.replace('width="20" height="20"','width="15" height="15"')}${PIL.tempo(id)}</span></button>`;
 function vPilulas(d){return `<div><h1>Pílulas</h1><p class="mut peq" style="margin-top:4px">O essencial de cada aula em 2 a 3 minutos, com a voz do professor. Deslize para passar à próxima.</p></div><div class="pgrade">${pilulasDe(d).map(id=>`<div>${capaP(id)}<div style="font-weight:600;font-size:15px;line-height:1.3;margin-top:6px">${AI[id].n}. ${esc(AI[id].title)}</div></div>`).join('')}</div><div style="height:16px"></div>`}
 function blocoPilula(x){if(!visivel(x.id))return '';return `<div class="card pcard">${capaP(x.id)}<div><div class="chip" style="color:var(--teal)">Pílula da aula</div><h3 style="margin:4px 0 6px">${esc(PL[x.id].chamada)}</h3><p class="mut peq">${PIL.tempo(x.id)}, com a voz do professor. No meio, você mexe nos gráficos.</p><button class="btn pri" style="margin-top:10px" data-act="pilula" data-a="${x.id}">${I.play}Assistir</button></div></div>`}
@@ -1441,7 +1444,8 @@ const on={
  okbv(){try{localStorage.setItem('ibmec-bv-'+S.uid+S.disc,'1')}catch(e){}pararFala();render()},
  esquenta(d){if(falando&&falaId===d.a){pararFala();marcaFala();return}dizer(esquenta(AI[d.a]),d.a)},
  vplay(d,b){const v=b.closest('.vid');v&&v._ctl&&v._ctl.alterna()},
- pilula(d){const x=AI[d.a];pararFala();if(!window.PIL||!PL[d.a])return;PIL.abrir(S.papel==='prof'&&!S.previa?[d.a]:pilulasDe(x.d),d.a)},
+ uso(){pararFala();if(PL.uso)PIL.abrir(['uso'],'uso')},
+ pilula(d){if(d.a==='uso')return on.uso();const x=AI[d.a];pararFala();if(!window.PIL||!PL[d.a])return;PIL.abrir(S.papel==='prof'&&!S.previa?[d.a]:pilulasDe(x.d),d.a)},
  escolher(d){S.rasc={nome:document.getElementById('nm').value,matricula:document.getElementById('mt').value};S.escolha=d.d;render()},
  async pedir(){
   const nome=val('nm'),mat=val('mt');
@@ -2421,7 +2425,7 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();S.instEv=e;if(S.pa
 addEventListener('appinstalled',()=>{S.instEv=null;marcaPasso('instalar');if(S.papel)render()});
 
 /* ─── erros e relatos: o app avisa o professor quando algo quebra ─── */
-const VERSAO='6.0';let nErros=0;const jaErro=new Set();
+const VERSAO='7.0';let nErros=0;const jaErro=new Set();
 function registraErro(onde,e){
   const tx=String(e&&(e.stack||e.message)||e||'').slice(0,900),k=onde+tx.slice(0,120);
   if(!tx||jaErro.has(k)||nErros>=5||/ResizeObserver|Script error|Failed to fetch|NetworkError|Load failed/i.test(tx))return;jaErro.add(k);nErros++;
@@ -2498,7 +2502,7 @@ function vLigarAlertas(completo){
   const n=S.notif,bt=(t,dis)=>`<button class="btn pri" data-act="notif" ${dis?'disabled':''}>${t}</button>`;
   if(n==='ligado')return `<div class="card"><div class="ln"><div style="display:flex;gap:10px;align-items:center;color:var(--teal)">${I.ok}<b>Alertas ligados neste aparelho</b></div></div><div class="btns" style="margin-top:10px"><button class="btn" data-act="testaralerta">Mandar um teste</button></div>${completo?'<p class="peq mut" style="margin-top:8px">Se o teste não aparecer, confira se o celular está no modo Não perturbe ou Foco.</p>':''}</div>`;
   if(n==='instalar')return `<div class="card destaque"><h3>Alertas no iPhone</h3><p class="peq" style="margin:4px 0 8px">No iPhone, os alertas só chegam com o app na Tela de Início. São quatro passos:</p>${passosIphone()}</div>`;
-  if(n==='negado')return `<div class="card destaque"><h3>O celular está bloqueando os alertas</h3><p class="peq" style="margin:4px 0 8px">Só você consegue liberar:</p><ol class="pts">${sistema()==='iPhone'?'<li>Abra <b>Ajustes</b> › <b>Notificações</b> do iPhone.</li><li>Procure <b>IBMEC Fagner</b> e ligue <b>Permitir Notificações</b>.</li>':sistema()==='Android'?'<li>Segure o ícone do app e toque em <b>Informações do app</b> › <b>Notificações</b> › <b>Permitir</b>.</li><li>No navegador: toque no ícone ao lado do endereço › <b>Permissões</b> › <b>Notificações</b>.</li>':'<li>Clique no ícone ao lado do endereço do site.</li><li>Em <b>Notificações</b>, escolha <b>Permitir</b>.</li>'}<li>Volte aqui e toque no botão.</li></ol><div class="btns" style="margin-top:8px"><button class="btn pri" data-act="reverealerta">Já liberei</button></div></div>`;
+  if(n==='negado')return `<div class="card destaque"><h3>O celular está bloqueando os alertas</h3><p class="peq" style="margin:4px 0 8px">Só você consegue liberar:</p><ol class="pts">${sistema()==='iPhone'?'<li>Abra <b>Ajustes</b> › <b>Notificações</b> do iPhone.</li><li>Procure <b>Prof. Fagner</b> e ligue <b>Permitir Notificações</b>.</li>':sistema()==='Android'?'<li>Segure o ícone do app e toque em <b>Informações do app</b> › <b>Notificações</b> › <b>Permitir</b>.</li><li>No navegador: toque no ícone ao lado do endereço › <b>Permissões</b> › <b>Notificações</b>.</li>':'<li>Clique no ícone ao lado do endereço do site.</li><li>Em <b>Notificações</b>, escolha <b>Permitir</b>.</li>'}<li>Volte aqui e toque no botão.</li></ol><div class="btns" style="margin-top:8px"><button class="btn pri" data-act="reverealerta">Já liberei</button></div></div>`;
   if(n==='sem'&&!S.demo&&!S.previa)return `<div class="card"><h3>Este navegador não recebe alertas</h3><p class="peq mut" style="margin-top:4px">No Android, abra o app no Chrome. No iPhone, no Safari, com o iOS 16.4 ou mais novo. Enquanto isso, tudo continua aparecendo nesta tela.</p></div>`;
   return `<div class="card destaque"><h3>Ligue os alertas no celular</h3><p class="peq" style="margin:4px 0 10px">Véspera de aula, prova chegando, prazo de entrega, material novo e resposta do professor. No máximo um lembrete por dia, e os automáticos não chegam entre 21h e 7h.</p>${bt('Ligar os alertas',S.previa||S.demo)}${S.previa||S.demo?'<p class="peq mut" style="margin-top:8px">Na prévia, este botão fica desligado.</p>':''}</div>`;
 }
@@ -2518,6 +2522,7 @@ const passosFeitos=()=>{try{return JSON.parse(localStorage.getItem('ibmec-passos
 const marcaPasso=k=>{try{const p=passosFeitos();p[k]=1;localStorage.setItem('ibmec-passos-'+S.uid+S.disc,JSON.stringify(p))}catch(e){}};
 function listaPassos(){
   const f=S.previa?{}:passosFeitos(),o=[];
+  if(PL.uso)o.push(['uso',!S.previa&&usoVisto(),'Ver como usar o app',PIL.tempo('uso').replace(/ s$/,'')+', com a voz do professor','data-act="uso"']);
   o.push(['alertas',S.notif==='ligado','Ligar os alertas','Véspera, prova, prazo e respostas','data-act="ajustes"']);
   if(sistema()!=='Computador'||S.previa)o.push(['instalar',instalado()||f.instalar,'Colocar o app na tela inicial','Abre com um toque','data-act="instalar"']);
   o.push(['agenda',f.agenda,'Levar as datas para o calendário','Aulas, provas e prazos','data-act="ics"']);
@@ -2545,7 +2550,7 @@ function vAjustes(){
   }
   h+=`<div class="card"><h3 style="margin-bottom:8px">Tamanho do texto</h3>${seg('z',[[1,'Normal'],[1.12,'Maior'],[1.25,'Bem maior']],a.z)}<h3 style="margin:16px 0 8px">Aparência</h3>${seg('tema',[['','Como o celular'],['light','Clara'],['dark','Escura']],a.tema)}<h3 style="margin:16px 0 8px">Velocidade da voz</h3>${seg('vel',[[.75,'0,75×'],[1,'1×'],[1.25,'1,25×'],[1.5,'1,5×'],[1.75,'1,75×']],a.vel)}<p class="peq mut" style="margin-top:6px">Vale para as pílulas e o esquenta.</p></div>`;
   const li=(act,ic,t,s)=>`<button class="row" ${act}><div class="dt" style="color:var(--teal)">${ico(ic)}</div><div><div class="tt">${t}</div><div class="sb">${s}</div></div><div class="ic">›</div></button>`;
-  h+=`<div>${prof?'':li('data-act="instalar"',I.tela,'Instalar o app',instalado()?'Já está na tela inicial':'Abre com um toque')}${prof?'':li('data-act="relatar"',I.lapis,'Relatar um problema','Algo não abriu ou está errado')}${li('data-act="privacidade"',I.livro,'Como seus dados são usados','Quem vê e por quanto tempo fica')}</div>`;
+  h+=`<div>${PL.uso?li('data-act="uso"',I.pil,'Como usar o app',PIL.tempo('uso').replace(/ s$/,'')+', com a voz do professor'):''}${prof?'':li('data-act="instalar"',I.tela,'Instalar o app',instalado()?'Já está na tela inicial':'Abre com um toque')}${prof?'':li('data-act="relatar"',I.lapis,'Relatar um problema','Algo não abriu ou está errado')}${li('data-act="privacidade"',I.livro,'Como seus dados são usados','Quem vê e por quanto tempo fica')}</div>`;
   return h+(S.previa||S.demo?'':sairBtn())+`<p class="mut" style="font-size:12px;text-align:center">Versão ${VERSAO}</p>`;
 }
 function vRelatar(){return `<button class="lk voltar" data-act="ajustes">← Ajustes</button><h1>Relatar um problema</h1><p class="peq mut">O professor recebe o relato com o tipo do seu aparelho. Dúvida sobre a matéria vai em Mural › Dúvidas.</p><div class="campo"><label for="rl">O que aconteceu?</label><textarea id="rl" rows="5" maxlength="1200" placeholder="Ex.: toquei em Abrir na Lista 2 e o arquivo pediu permissão.">${esc(S.f.rl||'')}</textarea></div><button class="btn pri" data-act="enviarrelato" ${S.previa?'disabled':''}>Enviar</button>`}
@@ -2849,7 +2854,7 @@ function vQuemRecebe(){
 const codigo4=()=>String(Math.floor(1000+Math.random()*9000));
 function vProjetor(){
   const p=S.proj;if(!p)return moldura('','',true);
-  const pe=(b)=>`<footer class="pjpe"><span>IBMEC · Prof. Fagner Dias</span><div>${b||''}<button data-act="telacheia">Tela cheia</button><button data-act="sairproj">Sair</button></div></footer>`;
+  const pe=(b)=>`<footer class="pjpe"><span>Prof. Fagner Dias</span><div>${b||''}<button data-act="telacheia">Tela cheia</button><button data-act="sairproj">Sair</button></div></footer>`;
   if(p.tipo==='chamada'){const x=AI[p.a],h=chamadaAberta(p.a),cod=S.codigos[p.a+'h'+p.h]||'····',al=alunosDe(x.d).length;
    if(h!==p.h)return `<div class="pj"><main class="pjm"><h1>Chamada encerrada</h1><p class="pjs">${hLb(p.h)} · Aula ${x.n}: ${esc(x.title)}</p><p class="pjs"><b id="pj-n">${p.n||0}</b> de ${al} presentes</p></main>${pe(`<button data-act="reabreproj">Abrir de novo</button><button data-act="projhor">${p.h===1?'2º horário':'1º horário'}</button>`)}</div>`;
    return `<div class="pj"><main class="pjm duo"><div><p class="pjs">${D[x.d].nome} · ${hLb(p.h)}</p><div class="pjc" id="pj-c">${cod}</div><div class="pjt"><i id="pj-t"></i></div><p class="pjs">Abra o app e digite o código, ou aponte a câmera.</p></div><div class="pjq"><div id="pj-q"></div><p class="pjs"><b id="pj-n">${p.n||0}</b> de ${al} presentes</p></div></main>${pe('<button data-act="encerraproj">Encerrar a chamada</button>')}</div>`}
@@ -2897,8 +2902,8 @@ function vAnalise(x){
 }
 
 /* ─── professor: convite e relatos ─── */
-const textoConvite=()=>'Entrem com o Gmail que vão usar no semestre, escolham a disciplina e informem nome e matrícula. Depois que eu autorizar, liguem os alertas pelo sino.';
-function vConvite(){return `<button class="lk voltar" data-act="tab" data-t="turmas">← Turmas</button><div><h1>Convidar a turma</h1><p class="mut peq" style="margin-top:4px">O mesmo endereço serve para as três disciplinas.</p></div><div class="card" style="display:flex;flex-direction:column;align-items:center;gap:10px"><div id="cv-qr" class="qr"></div><div class="peq" style="overflow-wrap:anywhere;text-align:center">${esc(linkApp(''))}</div></div><div class="btns"><a class="btn pri" href="${esc(zap('App das aulas · IBMEC',textoConvite(),''))}" target="_blank" rel="noopener">Mandar no WhatsApp</a><button class="btn" data-act="projconvite">${I.tela}Projetar na sala</button><button class="btn lin" data-act="copiarlink">Copiar o endereço</button></div><div style="height:16px"></div>`}
+const textoConvite=()=>'Entrem com o Gmail que vão usar no semestre, escolham a disciplina e informem nome e matrícula. Depois que eu autorizar, liguem os alertas pelo sino. O vídeo “Como usar o app”, na tela de entrada, mostra o passo a passo.';
+function vConvite(){return `<button class="lk voltar" data-act="tab" data-t="turmas">← Turmas</button><div><h1>Convidar a turma</h1><p class="mut peq" style="margin-top:4px">O mesmo endereço serve para as três disciplinas.</p></div><div class="card" style="display:flex;flex-direction:column;align-items:center;gap:10px"><div id="cv-qr" class="qr"></div><div class="peq" style="overflow-wrap:anywhere;text-align:center">${esc(linkApp(''))}</div></div><div class="btns"><a class="btn pri" href="${esc(zap('App das aulas · Prof. Fagner Dias',textoConvite(),''))}" target="_blank" rel="noopener">Mandar no WhatsApp</a><button class="btn" data-act="projconvite">${I.tela}Projetar na sala</button><button class="btn lin" data-act="copiarlink">Copiar o endereço</button></div><div style="height:16px"></div>`}
 function vRelatos(){
   const xs=Object.entries(S.erros||{}).map(([id,v])=>Object.assign({id},v)).sort((a,b)=>ms(b.quando)-ms(a.quando)),r=xs.filter(x=>x.tipo==='relato'),e=xs.filter(x=>x.tipo!=='relato');
   const c=x=>`<div class="card"><div class="chip">${esc(nomeDe(x.uid))}${x.d&&D[x.d]?' · '+D[x.d].curto:''} · ${esc(x.aparelho||'')} · ${dataHora(x.quando)}</div><p style="white-space:pre-line;overflow-wrap:anywhere;margin:4px 0 8px${x.tipo==='relato'?'':';font:500 12px/1.45 ui-monospace,monospace'}">${esc(x.texto)}</p><div class="btns">${x.tipo==='relato'&&S.aces[x.uid]?`<button class="btn" data-act="conversa" data-u="${esc(x.uid)}">Responder</button>`:''}<button class="btn lin" data-act="apagarrelato" data-id="${esc(x.id)}">Resolvido</button></div></div>`;
@@ -3012,7 +3017,7 @@ function montarV4(){
 function midia(tit,sub,a){if(!('mediaSession'in navigator))return;try{navigator.mediaSession.metadata=new MediaMetadata({title:tit,artist:'Prof. Fagner Dias',album:sub,artwork:[{src:'icone-512.png',sizes:'512x512',type:'image/png'}]});if(a){navigator.mediaSession.setActionHandler('play',()=>a.play());navigator.mediaSession.setActionHandler('pause',()=>a.pause());navigator.mediaSession.setActionHandler('seekbackward',()=>{a.currentTime=Math.max(0,a.currentTime-10)});navigator.mediaSession.setActionHandler('seekforward',()=>{a.currentTime+=10})}}catch(e){}}
 const mostraVel=()=>app.querySelectorAll('.velb').forEach(b=>b.textContent=dec(ajuste().vel,2).replace(/,?0+$/,'')+'×');
 if(window.PIL)PIL.aoMudarVel=v=>{setAjuste({vel:v});aplicaVel();mostraVel()};
-if(window.PIL)PIL.aoTocar=id=>{const x=AI[id];if(!x)return;midia('Pílula da Aula '+x.n+': '+x.title,D[x.d].nome);if(S.papel!=='aluno'||S.previa)return;marcaPasso('pilula');if(!((S.cad&&S.cad.vistas)||{})[id]){salvaCad({vistas:{[id]:Date.now()}});if(!S.demo)S.loja.evento(S.uid,'pilula',id).catch(()=>{})}};
+if(window.PIL)PIL.aoTocar=id=>{if(id==='uso'){try{localStorage.setItem('ibmec-uso','1')}catch(e){}midia('Como usar o app','Prof. Fagner Dias');return}const x=AI[id];if(!x)return;midia('Pílula da Aula '+x.n+': '+x.title,D[x.d].nome);if(S.papel!=='aluno'||S.previa)return;marcaPasso('pilula');if(!((S.cad&&S.cad.vistas)||{})[id]){salvaCad({vistas:{[id]:Date.now()}});if(!S.demo)S.loja.evento(S.uid,'pilula',id).catch(()=>{})}};
 let tQR=0;addEventListener('resize',()=>{if(S.papel!=='prof'||S.tela!=='projetor'||!S.proj||S.proj.tipo==='vivo')return;clearTimeout(tQR);tQR=setTimeout(()=>{if(S.tela==='projetor')render()},250)});
 let tNota=null;
 app.addEventListener('input',e=>{
@@ -3380,7 +3385,7 @@ const tracoC=()=>`<svg class="traco" viewBox="0 0 90 8" aria-hidden="true"><path
 const HOME5={
  capa(a){
   const F=fatos(),e=F.lista||F.revisao||F.tarefa||F.alertas,q=(f,c)=>f?`<button class="hc-q ${c}" ${f.act}><b>${f.n}</b><span>${f.t}</span></button>`:'';
-  return `<section class="hc"><div class="hc-t"><span><b>IBMEC · Prof. Fagner Dias</b><br>${a.x&&a.x.n?'Nº '+a.x.n+', ':''}${longo(hoje())}</span>${icones5()}</div>
+  return `<section class="hc"><div class="hc-t"><span><b>Prof. Fagner Dias</b><br>${a.x&&a.x.n?'Nº '+a.x.n+', ':''}${longo(hoje())}</span>${icones5()}</div>
   <div class="hc-m" data-cabe data-max=".135"><span>${D[S.disc].curto}</span></div>
   <button class="hc-g" data-cabe data-max=".25" data-estica ${a.abre} aria-label="${esc(a.gc||a.g)}. ${esc(a.mc||a.m)}"><span>${esc(a.gc||a.g)}</span></button>
   <div class="hc-f"><img src="${IMG.ombros}" alt="Prof. Fagner Dias">${q(e,'esq')}${a.tipo==='prova'?q(e===F.revisao?F.alertas:F.revisao,'dir'):q(F.prova,'dir')}</div>

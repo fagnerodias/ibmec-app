@@ -119,7 +119,7 @@ function quadro(g,p,T,o={}){
   /* cabeçalho */
   const mr=o.app?200:60,n=p.cenas.length,gap=8,wb=(W-60-mr-gap*(n-1))/n;
   p.T.forEach((q,j)=>{g.fillStyle=C.linha;rr(g,60+j*(wb+gap),44,wb,8,4);g.fill();const k=clamp((T-q.i)/q.d);if(k>0){g.fillStyle=C.teal;rr(g,60+j*(wb+gap),44,Math.max(8,wb*k),8,4);g.fill()}});
-  const D=DISC[p.disc];ponto(g,72,104,11,D[1]);txt(g,D[0],98,116,{f:33,w:700,fam:TT});txt(g,'Aula '+p.aula,W-mr,116,{f:33,w:600,c:C.cinza,al:'right'});
+  const D=p.cab||DISC[p.disc];ponto(g,72,104,11,D[1]);txt(g,D[0],98,116,{f:33,w:700,fam:TT});txt(g,p.dir||'Aula '+p.aula,W-mr,116,{f:33,w:600,c:C.cinza,al:'right'});
   /* título da cena */
   if(c.tit){const al=i===0||c.mesmo?1:out(seg(t,.1,.6)),L=c.tit.split('\n').flatMap(x=>equil(g,x,W-120,{f:70,w:700,fam:TT}));com(g,al,()=>{L.forEach((l,j)=>txt(g,l,60,226+j*80,{f:70,w:700,fam:TT}))});
     caneta(g,curva(62,250+L.length*80-46,214,246+L.length*80-46,.03,1.4),C.teal,6,c.mesmo?1:seg(t,.35,.9))}

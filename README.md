@@ -1,4 +1,4 @@
-# IBMEC · Prof. Fagner Dias
+# Prof. Fagner Dias
 
 App das aulas de Análise Multivariada, Econometria I e Métodos Preditivos no IBMEC, para usar no celular.
 

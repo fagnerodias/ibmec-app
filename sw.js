@@ -1,5 +1,5 @@
-// Service worker do app IBMEC · Prof. Fagner Dias: notificações e uso sem internet.
-const V = 'ibmec-v6-0';
+// Service worker do app Prof. Fagner Dias: notificações e uso sem internet.
+const V = 'ibmec-v7-0';
 const BASE = ['./', 'app.js', 'styles.css', 'modelos.css', 'manifest.webmanifest', 'icone-192.png', 'img/fagner-acenando.webp', 'img/fagner-rosto.webp', 'img/fagner-apresentando.webp', 'img/fagner-lupa.webp', 'img/fagner-comemorando.webp',
   'pilulas/motor.js', 'pilulas/feed.js', 'pilulas/util.js', 'pilulas/dados.js', 'pilulas/dados2.js', 'pilulas/voz/tempos.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(BASE)).catch(() => {}).then(() => self.skipWaiting())); });
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {}; try { const j = e.data.json(); d = j.data || j; } catch (x) {}
   e.waitUntil(Promise.all([
-    self.registration.showNotification(d.titulo || 'IBMEC · Prof. Fagner Dias', { body: d.corpo || '', icon: 'icone-192.png', badge: 'selo-96.png', tag: d.tag || 'ibmec', renotify: true, timestamp: Date.now(), data: { ir: d.ir || 'alertas' } }),
+    self.registration.showNotification(d.titulo || 'Prof. Fagner Dias', { body: d.corpo || '', icon: 'icone-192.png', badge: 'selo-96.png', tag: d.tag || 'ibmec', renotify: true, timestamp: Date.now(), data: { ir: d.ir || 'alertas' } }),
     self.navigator.setAppBadge ? self.navigator.setAppBadge().catch(() => {}) : null
   ]));
 });

@@ -1,6 +1,6 @@
 {
- "name": "IBMEC · Prof. Fagner Dias",
- "short_name": "IBMEC Fagner",
+ "name": "Prof. Fagner Dias",
+ "short_name": "Prof. Fagner",
  "description": "Aulas, pílulas, avisos, esquenta e quiz de saída do Prof. Fagner Dias no IBMEC.",
  "lang": "pt-BR",
  "start_url": "./",
@@ -10,6 +10,13 @@
  "orientation": "any",
  "categories": ["education"],
  "shortcuts": [
+  {"name": "Como usar o app", "url": "./#uso"},
+  {"name": "Como usar o app", "url": "./#uso"},
+  {"name": "Como usar o app", "url": "./#uso"},
+  {"name": "Como usar o app", "url": "./#uso"},
+  {"name": "Como usar o app", "url": "./#uso"},
+  {"name": "Como usar o app", "url": "./#uso"},
+  {"name": "Como usar o app", "url": "./#uso"},
   {"name": "Alertas", "url": "./#alertas"},
   {"name": "Revisão do dia", "url": "./#revisao"},
   {"name": "Preparo para a prova", "url": "./#prova"}
