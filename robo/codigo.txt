@@ -1,0 +1,293 @@
+/**
+ * Robô de avisos do app IBMEC · Prof. Fagner Dias (versão 4)
+ *
+ * Roda no Google Apps Script, na conta do professor, sem custo. A cada 10 minutos, das 7h às 21h, olha o app
+ * e manda o que estiver na hora: aviso programado, prova chegando, prazo de entrega, material liberado,
+ * véspera de aula, questionário aberto e, para quem pediu, a revisão do dia.
+ *
+ * Para instalar: escolha a função "instalar" e toque em Executar. Para desligar: "desinstalar".
+ * O que ele manda se liga e desliga no app, em Alertas › Robô.
+ *
+ * Cuidados que valem sempre:
+ *  - no máximo um lembrete por dia para cada aluno, contando os que o professor manda pelo app;
+ *  - nada entre 21h e 7h, a não ser um aviso que o professor programou para esse horário;
+ *  - prazo e questionário só para quem ainda não entregou ou não respondeu;
+ *  - quem ignora cinco lembretes seguidos deixa de receber os lembretes comuns; prova e prazo continuam;
+ *  - cada texto automático diz que é automático.
+ */
+var PROJETO = 'COLE_AQUI_O_ID_DO_PROJETO';   // o botão "Copiar o código do robô" do app já preenche
+var PROFESSOR = 'COLE_AQUI_O_SEU_CODIGO';    // código da conta do professor no Firebase; idem
+var FUSO = 'America/Sao_Paulo';
+var HORA_INI = 7, HORA_FIM = 21, LIMITE_IGNORADOS = 5, MAX_EMAILS_DIA = 80;
+var PADRAO = { prova: true, prazo: true, material: true, vespera: true, questionario: true, revisao: true, semana: false, professor: true };
+
+/* ───── para usar no editor ───── */
+function instalar() {
+  desinstalar();
+  ScriptApp.newTrigger('rodar').timeBased().everyMinutes(10).create();
+  gravar_('professor/robo', { pausado: false, ultimo: agora_(), erro: '' }, ['pausado', 'ultimo', 'erro']);
+  rodar();
+  console.log('Robô instalado. Confira no app, em Alertas › Robô.');
+}
+function desinstalar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'rodar') ScriptApp.deleteTrigger(t); });
+}
+
+/* ───── volta principal ───── */
+function rodar() {
+  var trava = LockService.getScriptLock();
+  if (!trava.tryLock(5000)) return;
+  try { volta_(); }
+  catch (e) {
+    console.error(e);
+    try { gravar_('professor/robo', { erro: String(e && e.message || e).slice(0, 300), erroEm: agora_() }, ['erro', 'erroEm']); } catch (x) {}
+  } finally { trava.releaseLock(); }
+}
+
+function volta_() {
+  var ag = agora_(), cfg = ler_('professor/robo') || {};
+  if (cfg.pausado) return;
+  var log = ler_('professor/robolog') || {}, d = { ag: ag, hoje: dia_(ag), hora: hora_(ag), log: log, tipos: junta_(PADRAO, cfg.tipos || {}), envios: [] };
+  log.feitos = log.feitos || {}; log.auto = log.auto || {}; log.seq = log.seq || {};
+  d.dentro = d.hora >= HORA_INI && d.hora < HORA_FIM;
+  /* mesmo se algo falhar no meio, guarda o que já foi feito: assim nada sai duas vezes */
+  try { programados_(d); if (d.dentro) lembretes_(d); }
+  finally { if (d.mexeu) { podar_(log, ag); gravar_('professor/robolog', log); } }
+  var hist = (cfg.hist || []).concat(d.envios).slice(-30);
+  if (d.dentro || d.envios.length) gravar_('professor/robo', { ultimo: ag, hist: hist, erro: '', versao: 4 }, ['ultimo', 'hist', 'erro', 'versao']);
+}
+
+/* ───── avisos que o professor programou ───── */
+function programados_(d) {
+  var doc = ler_('professor/agendados'), itens = doc && doc.itens || {};
+  Object.keys(itens).forEach(function (id) {
+    var a = itens[id];
+    if (!(a.para <= d.ag) || a.enviado || !a.ds || (a.feito && a.push === false)) return;
+    if (!a.feito) {
+      a.ds.forEach(function (disc) {
+        var v = {}; v[disc + '-' + id] = { titulo: a.titulo, texto: a.texto, fixado: !!a.fixado, quando: d.ag };
+        gravar_('mural/' + disc, { avisos: v }, ['avisos.' + aspas_(disc + '-' + id)]);
+      });
+      marcaProgramado_(id, { feito: d.ag });
+    }
+    /* passou muito da hora (robô parado): fica no mural, sem tocar no celular */
+    if (a.push === false || d.ag - a.para > 6 * 36e5) return marcaProgramado_(id, { enviado: d.ag });
+    var b = base_(d), us = [];
+    a.ds.forEach(function (disc) { us = us.concat(b.alunos[disc] || []); });
+    us = us.filter(function (u) { return quer_(b, u, 'mural'); });
+    marcaProgramado_(id, { enviado: d.ag });
+    envia_(d, 'aviso', us, { titulo: a.titulo, corpo: String(a.texto).slice(0, 140), ir: 'avisos', tag: 'aviso-' + a.ds[0] }, true, a.texto);
+  });
+}
+function marcaProgramado_(id, campos) {
+  var v = { itens: {} }, m = []; v.itens[id] = campos;
+  Object.keys(campos).forEach(function (k) { m.push('itens.' + aspas_(id) + '.' + k); });
+  gravar_('professor/agendados', v, m);
+}
+
+/* ───── lembretes automáticos ───── */
+function lembretes_(d) {
+  var ag = ler_('professor/agenda');
+  if (!ag || !ag.itens) return;
+  d.nomes = ag.discs || {};
+  var T = d.tipos, fila = [], feitos = d.log.feitos, aulas = ag.itens.filter(function (x) { return x.k === 'aula'; }), provas = ag.itens.filter(function (x) { return x.k === 'prova'; });
+  var poe = function (o) { if (!feitos[o.chave]) fila.push(o); };
+
+  if (T.professor && d.hora < 12) poe({ chave: 'prof-' + d.hoje, tipo: 'professor', aulas: aulas.filter(function (x) { return x.dt === d.hoje; }) });
+
+  if (T.prova && d.hora >= 18) provas.forEach(function (x) {
+    var n = dias_(d.hoje, x.dt); if (n !== 7 && n !== 3 && n !== 1) return;
+    poe({ chave: 'prova-' + x.id + '-' + n, tipo: 'prova', cat: 'provas', prio: 1, d: x.d, email: true,
+      msg: { titulo: x.t + ' de ' + d.nomes[x.d] + (n === 1 ? ' é amanhã' : ' em ' + n + ' dias'), corpo: 'Veja no app o que ainda falta revisar.', ir: 'prova', tag: 'prova-' + x.d },
+      longo: 'A ' + x.t + ' de ' + d.nomes[x.d] + ' é ' + (n === 1 ? 'amanhã, ' : '') + porExtenso_(x.dt) + '. No app, em Estudar, há o mapa do que você já revisou, o simulado e os cartões.' });
+  });
+
+  var murais = {}, mural = function (disc) { if (!(disc in murais)) murais[disc] = ler_('mural/' + disc) || {}; return murais[disc]; };
+  Object.keys(d.nomes).forEach(function (disc) {
+    if (T.prazo && d.hora >= 10) { var ts = mural(disc).tarefas || {};
+      Object.keys(ts).forEach(function (id) { var t = ts[id]; if (t.encerrada || !t.prazo) return; var n = dias_(d.hoje, t.prazo); if (n !== 3 && n !== 0) return;
+        poe({ chave: 'prazo-' + id + '-' + n, tipo: 'prazo', cat: 'provas', prio: 2, d: disc, tarefa: id, email: true,
+          msg: { titulo: (n === 0 ? 'O prazo é hoje: ' : 'Prazo em 3 dias: ') + t.titulo, corpo: 'Você ainda não entregou.', ir: 'tarefa-' + id, tag: 'prazo-' + id },
+          longo: 'A entrega “' + t.titulo + '” vence ' + (n === 0 ? 'hoje' : porExtenso_(t.prazo)) + ' e ainda não consta no app.' }); }); }
+    if (T.questionario && d.hora >= 12) { var qs = mural(disc).questionarios || {};
+      Object.keys(qs).forEach(function (t) { var q = qs[t]; if (!q.aberto || !q.em || d.ag - q.em < 3 * 864e5 || d.ag - q.em > 10 * 864e5) return;
+        poe({ chave: 'quest-' + disc + '-' + t + '-' + q.em, tipo: 'questionario', cat: 'mural', lembrete: true, prio: 5, d: disc, quest: t,
+          msg: { titulo: 'Falta o seu questionário', corpo: d.nomes[disc] + ': leva poucos minutos e não vale nota.', ir: 'questionario-' + t, tag: 'questionario-' + disc } }); }); }
+  });
+
+  if (T.vespera && d.hora >= 18) aulas.filter(function (x) { return dias_(d.hoje, x.dt) === 1; }).forEach(function (x) {
+    poe({ chave: 'vespera-' + x.id, tipo: 'vespera', cat: 'lembretes', lembrete: true, prio: 4, d: x.d, aula: x.id,
+      msg: { titulo: 'Amanhã tem aula de ' + d.nomes[x.d], corpo: 'Aula ' + x.n + ': ' + x.t + '. O esquenta está no app.', ir: 'aula-' + x.id, tag: 'vespera-' + x.d } }); });
+
+  if (T.semana && d.hora >= 18 && diaSemana_(d.hoje) === 0) Object.keys(d.nomes).forEach(function (disc) {
+    var ls = ag.itens.filter(function (x) { var n = dias_(d.hoje, x.dt); return x.d === disc && n > 0 && n <= 7; }).map(function (x) { return x.k === 'prova' ? x.t : 'Aula ' + x.n + ': ' + x.t; });
+    if (ls.length) poe({ chave: 'semana-' + disc + '-' + d.hoje, tipo: 'semana', cat: 'lembretes', lembrete: true, prio: 6, d: disc,
+      msg: { titulo: 'Sua semana em ' + d.nomes[disc], corpo: ls.join(' · ').slice(0, 130), ir: 'inicio', tag: 'semana-' + disc } }); });
+
+  /* materiais com data: a lista é lida uma vez por hora, para poupar leituras do banco */
+  if (T.material && (!d.log.matEm || d.ag - d.log.matEm > 55 * 6e4)) {
+    var ms = listar_('materiais'); d.log.matEm = d.ag; d.mexeu = true; d.log.prox = [];
+    Object.keys(ms).forEach(function (id) { var m = ms[id]; if (m.libera && !m.avisado && d.ag - m.libera < 3 * 864e5 && m.libera - d.ag < 2 * 864e5) d.log.prox.push({ id: id, d: m.d, t: m.titulo, a: m.aula || '', em: m.libera }); });
+  }
+  if (T.material) (d.log.prox || []).forEach(function (m) { if (m.em > d.ag) return;
+    poe({ chave: 'mat-' + m.id, tipo: 'material', cat: 'materiais', prio: 3, d: m.d, material: m.id,
+      msg: { titulo: 'Liberado: ' + m.t, corpo: d.nomes[m.d] + ': já dá para abrir no app.', ir: m.a ? 'aula-' + m.a : 'estudar', tag: 'material-' + m.d } }); });
+
+  if (T.revisao && [8, 12, 17, 19, 20].indexOf(d.hora) >= 0) poe({ chave: 'revisao-' + d.hoje + '-' + d.hora, tipo: 'revisao', cat: 'revisao', lembrete: true, prio: 7 });
+
+  if (!fila.length) return;
+  fila.sort(function (a, b) { return (a.prio || 0) - (b.prio || 0); });
+  var b = base_(d), cota = ler_('professor/lembretes') || {}, novaCota = {}, usados = {};
+  fila.forEach(function (o) {
+    /* marca antes de enviar: se algo falhar no meio, ninguém recebe duas vezes */
+    feitos[o.chave] = d.ag; d.mexeu = true;
+    if (o.tipo === 'professor') return resumoProfessor_(d, b, o);
+    var us = o.d ? (b.alunos[o.d] || []) : [].concat.apply([], Object.keys(b.alunos).map(function (k) { return b.alunos[k]; }));
+    if (o.aula && (ler_('aulas/' + o.aula) || {}).vesperaAvisada) return;
+    if (o.tarefa) { var en = consulta_('entregas', 'tarefa', o.tarefa), tem = {}; Object.keys(en).forEach(function (k) { tem[en[k].uid] = 1; }); us = us.filter(function (u) { return !tem[u]; }); }
+    if (o.quest) { var rs = consulta_('questionarios', 'tipo', o.quest), ja = {}; Object.keys(rs).forEach(function (k) { ja[rs[k].uid] = 1; }); us = us.filter(function (u) { return !ja[u]; }); }
+    if (o.tipo === 'revisao') {
+      us = us.filter(function (u) { var p = b.prefs[u]; return p && p.tipos && p.tipos.revisao === true && (p.hora || 19) === d.hora; });
+      us = us.filter(function (u) { var r = ler_('revisoes/' + u); return !(r && r.dias && r.dias[d.hoje]); });
+      o.msg = { titulo: 'Três perguntas para hoje', corpo: 'A revisão do dia leva 2 minutos.', ir: 'revisao', tag: 'revisao' };
+    } else us = us.filter(function (u) { return quer_(b, u, o.cat); });
+    if (o.lembrete) us = us.filter(function (u) { return cota[u] !== d.hoje && !novaCota[u] && !ignorando_(d.log, b, u); });
+    /* no máximo duas mensagens automáticas por dia, somando os tipos */
+    us = us.filter(function (u) { var c = d.log.auto[u]; return !(c && c.d === d.hoje && c.n >= 2); });
+    if (!us.length) return;
+    if (o.lembrete) us.forEach(function (u) { novaCota[u] = d.hoje; conta_(d.log, b, u, d.ag); });
+    us.forEach(function (u) { var c = d.log.auto[u]; d.log.auto[u] = { d: d.hoje, n: c && c.d === d.hoje ? c.n + 1 : 1 }; });
+    o.msg.corpo += ' · automático';
+    envia_(d, o.tipo, us, o.msg, !!o.email, o.longo);
+    if (o.aula) gravar_('aulas/' + o.aula, { d: o.d, vesperaAvisada: d.ag }, ['d', 'vesperaAvisada']);
+    if (o.material) gravar_('materiais/' + o.material, { avisado: d.ag }, ['avisado']);
+  });
+  if (Object.keys(novaCota).length) gravar_('professor/lembretes', novaCota, Object.keys(novaCota).map(aspas_));
+}
+
+function resumoProfessor_(d, b, o) {
+  var ps = [], dv = listar_('duvidas'), sem = Object.keys(dv).filter(function (k) { return !dv[k].resposta; }).length, conf = ler_('professor/config') || {}, lidas = conf.lidas || {}, ms = listar_('mensagens'), quem = {};
+  Object.keys(ms).forEach(function (k) { var m = ms[k]; if (m.de === 'aluno' && (m.quando || 0) > (lidas[m.uid] || 0)) quem[m.uid] = 1; });
+  o.aulas.forEach(function (x) { ps.push('Aula ' + x.n + ' de ' + d.nomes[x.d]); });
+  if (b.pendentes) ps.push(b.pendentes + (b.pendentes > 1 ? ' pedidos de acesso' : ' pedido de acesso'));
+  if (Object.keys(quem).length) ps.push(Object.keys(quem).length + (Object.keys(quem).length > 1 ? ' alunos escreveram' : ' aluno escreveu'));
+  if (sem) ps.push(sem + (sem > 1 ? ' dúvidas sem resposta' : ' dúvida sem resposta'));
+  if (ps.length) empurra_(d, b, [PROFESSOR], { titulo: o.aulas.length ? 'Hoje tem aula' : 'Esperando você no app', corpo: ps.join(' · '), ir: 'alertas', tag: 'resumo-prof' });
+}
+
+/* quem recebeu cinco lembretes seguidos sem abrir o app fica em pausa até voltar */
+function ignorando_(log, b, u) { var s = log.seq[u]; return !!(s && s.n >= LIMITE_IGNORADOS && !(b.users[u].ultimoAcesso > s.ult)); }
+function conta_(log, b, u, ag) { var s = log.seq[u], voltou = !s || b.users[u].ultimoAcesso > s.ult; log.seq[u] = { n: voltou ? 1 : s.n + 1, ult: ag }; }
+function quer_(b, u, cat) { var p = b.prefs[u]; return !(p && p.tipos && p.tipos[cat] === false); }
+
+/* alunos, escolhas e aparelhos: só são lidos quando há algo para mandar */
+function base_(d) {
+  if (d.base) return d.base;
+  var us = listar_('users'), b = { users: us, alunos: {}, pendentes: 0, prefs: listar_('prefs'), aparelhos: listar_('aparelhos') };
+  Object.keys(us).forEach(function (u) { var x = us[u]; if (x.status === 'autorizado') (b.alunos[x.disciplina] = b.alunos[x.disciplina] || []).push(u); else if (x.status === 'pendente') b.pendentes++; });
+  return d.base = b;
+}
+
+/* ───── envio ───── */
+function envia_(d, tipo, us, msg, comEmail, longo) {
+  us = us.filter(function (u, i) { return us.indexOf(u) === i; });
+  if (!us.length) return;
+  var b = base_(d), r = empurra_(d, b, us, msg), emails = 0;
+  if (comEmail) us.filter(function (u) { return !r.tem[u] && b.prefs[u] && b.prefs[u].email === true && b.users[u].email; }).forEach(function (u) {
+    var l = d.log.mail || {}; if (l.d !== d.hoje) l = { d: d.hoje, n: 0 };
+    if (l.n >= MAX_EMAILS_DIA || MailApp.getRemainingDailyQuota() < 5) return;
+    var ag = ler_('professor/agenda') || {};
+    MailApp.sendEmail({ to: b.users[u].email, name: 'App das aulas · IBMEC (automático)', subject: '[App das aulas] ' + msg.titulo,
+      body: (longo || msg.corpo) + '\n\n' + (ag.link ? 'Abrir o app: ' + ag.link + '#' + msg.ir + '\n\n' : '') + (tipo === 'aviso' ? 'Aviso do Prof. Fagner Dias, enviado automaticamente pelo app' : 'Mensagem automática do app das aulas do Prof. Fagner Dias') + '. Você recebe por e-mail porque pediu, em Ajustes, e porque os alertas do celular não estão ligados. Para parar, desmarque essa opção em Ajustes.' });
+    l.n++; d.log.mail = l; d.mexeu = true; emails++;
+  });
+  d.envios.push({ quando: d.ag, tipo: tipo, titulo: msg.titulo, alunos: us.length, aparelhos: r.ok, emails: emails, erros: r.erros });
+}
+function empurra_(d, b, us, msg) {
+  var alvo = [], tem = {}, ja = {}, ok = 0, erros = 0;
+  Object.keys(b.aparelhos).forEach(function (id) { var a = b.aparelhos[id]; if (us.indexOf(a.uid) >= 0 && a.token && !ja[a.token]) { ja[a.token] = 1; alvo.push({ id: id, uid: a.uid, token: a.token }); tem[a.uid] = 1; } });
+  for (var i = 0; i < alvo.length; i += 50) {
+    var parte = alvo.slice(i, i + 50), rs = UrlFetchApp.fetchAll(parte.map(function (a) {
+      return { url: 'https://fcm.googleapis.com/v1/projects/' + PROJETO + '/messages:send', method: 'post', contentType: 'application/json', headers: cabecalho_(), muteHttpExceptions: true,
+        payload: JSON.stringify({ message: { token: a.token, data: { titulo: msg.titulo, corpo: msg.corpo || '', ir: msg.ir || 'alertas', tag: msg.tag || 'ibmec' }, webpush: { headers: { Urgency: 'normal', TTL: '43200' } } } }) };
+    }));
+    rs.forEach(function (r, j) {
+      var c = r.getResponseCode();
+      if (c === 200) ok++;
+      else if (c === 404 || /UNREGISTERED/.test(r.getContentText())) { apagar_('aparelhos/' + parte[j].id); delete b.aparelhos[parte[j].id]; if (!Object.keys(b.aparelhos).some(function (k) { return b.aparelhos[k].uid === parte[j].uid; })) delete tem[parte[j].uid]; }
+      else { erros++; console.warn(c, r.getContentText().slice(0, 300)); }
+    });
+  }
+  return { ok: ok, erros: erros, tem: tem };
+}
+
+/* ───── datas ───── */
+function agora_() { return Date.now(); }
+function dia_(t) { return Utilities.formatDate(new Date(t), FUSO, 'yyyy-MM-dd'); }
+function hora_(t) { return Number(Utilities.formatDate(new Date(t), FUSO, 'H')); }
+function utc_(s) { var p = s.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+function dias_(a, b) { return Math.round((utc_(b) - utc_(a)) / 864e5); }
+function diaSemana_(s) { return new Date(utc_(s)).getUTCDay(); }
+function porExtenso_(s) {
+  var W = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'], M = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'], p = s.split('-');
+  return W[diaSemana_(s)] + ', ' + (+p[2]) + ' de ' + M[+p[1] - 1];
+}
+function junta_(a, b) { var o = {}; Object.keys(a).forEach(function (k) { o[k] = a[k]; }); Object.keys(b).forEach(function (k) { o[k] = b[k]; }); return o; }
+function podar_(log, ag) { Object.keys(log.feitos).forEach(function (k) { if (ag - log.feitos[k] > 45 * 864e5) delete log.feitos[k]; }); }
+
+/* ───── Firestore pela API REST, com a permissão da conta que executa ───── */
+function cabecalho_() { return { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJETO }; }
+function base__() { return 'https://firestore.googleapis.com/v1/projects/' + PROJETO + '/databases/(default)/documents'; }
+function pede_(url, metodo, corpo, aceita) {
+  var o = { method: metodo || 'get', headers: cabecalho_(), muteHttpExceptions: true };
+  if (corpo) { o.contentType = 'application/json'; o.payload = JSON.stringify(corpo); }
+  var r = UrlFetchApp.fetch(url, o), c = r.getResponseCode();
+  if (c === aceita) return null;
+  if (c < 200 || c > 299) {
+    var m = ''; try { var j = JSON.parse(r.getContentText()); m = (j.error || j[0] && j[0].error || {}).message || ''; } catch (e) {}
+    throw new Error('Firestore respondeu ' + c + (m ? ': ' + m : ''));
+  }
+  var t = r.getContentText(); return t ? JSON.parse(t) : {};
+}
+function aspas_(k) { return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : '`' + String(k).replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`'; }
+function ler_(caminho) { var r = pede_(base__() + '/' + caminho, 'get', null, 404); return r && r.fields ? abre_({ mapValue: { fields: r.fields } }) : r ? {} : null; }
+function listar_(col) {
+  var o = {}, tk = '';
+  do {
+    var r = pede_(base__() + '/' + col + '?pageSize=300' + (tk ? '&pageToken=' + encodeURIComponent(tk) : ''));
+    (r.documents || []).forEach(function (x) { o[x.name.split('/').pop()] = abre_({ mapValue: { fields: x.fields || {} } }); });
+    tk = r.nextPageToken || '';
+  } while (tk);
+  return o;
+}
+function consulta_(col, campo, valor) {
+  var r = pede_(base__() + ':runQuery', 'post', { structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'EQUAL', value: fecha_(valor) } } } }), o = {};
+  (r || []).forEach(function (x) { if (x.document) o[x.document.name.split('/').pop()] = abre_({ mapValue: { fields: x.document.fields || {} } }); });
+  return o;
+}
+/* com "campos", altera só esses; sem "campos", troca o documento inteiro */
+function gravar_(caminho, valor, campos) {
+  var q = (campos || []).map(function (c) { return 'updateMask.fieldPaths=' + encodeURIComponent(c); }).join('&');
+  pede_(base__() + '/' + caminho + (q ? '?' + q : ''), 'patch', { fields: fecha_(valor).mapValue.fields });
+}
+function apagar_(caminho) { pede_(base__() + '/' + caminho, 'delete', null, 404); }
+function abre_(v) {
+  if (v == null || 'nullValue' in v) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('timestampValue' in v) return new Date(v.timestampValue).getTime();
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(abre_);
+  if ('mapValue' in v) { var o = {}, f = v.mapValue.fields || {}; Object.keys(f).forEach(function (k) { o[k] = abre_(f[k]); }); return o; }
+  return null;
+}
+function fecha_(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Math.floor(v) === v && Math.abs(v) < 9e15 ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fecha_) } };
+  var f = {}; Object.keys(v).forEach(function (k) { if (v[k] !== undefined) f[k] = fecha_(v[k]); });
+  return { mapValue: { fields: f } };
+}
