@@ -870,8 +870,10 @@ function render(){
   app.innerHTML=h;
   montar();
 }
-function moldura(corpo,nav,semnav,t){return `<div class="app${semnav?' semnav':''}${t?' t-'+t:''}">${corpo}${nav||''}</div>`}
-function navBar(itens,atual){return `<nav class="nav n${itens.length}">${itens.map(([k,lb,ic,bd])=>`<button data-act="tab" data-t="${k}" class="${atual===k?'on':''}">${modelo()==='video'?icg(k,25):ic}<span class="nl">${lb}</span>${bd?`<span class="badge">${bd}</span>`:''}</button>`).join('')}</nav>`}
+/* marca d'água: sempre no canto, sem toque, para não atrapalhar o menu */
+const marca=()=>`<span class="marca">${I.cam}@prof.fagnerdias</span>`;
+function moldura(corpo,nav,semnav,t){return `<div class="app${semnav?' semnav':''}${t?' t-'+t:''}">${corpo}${nav||(corpo.includes('class="insta"')?'':marca())}</div>`}
+function navBar(itens,atual){return `<nav class="nav n${itens.length}">${itens.map(([k,lb,ic,bd])=>`<button data-act="tab" data-t="${k}" class="${atual===k?'on':''}">${modelo()==='video'?icg(k,25):ic}<span class="nl">${lb}</span>${bd?`<span class="badge">${bd}</span>`:''}</button>`).join('')}${marca()}</nav>`}
 const capaMarca=()=>`<h1 class="marca5">Prof. Fagner Dias</h1><div style="font-weight:600;font-size:16px;margin-top:-6px">Aulas no IBMEC</div><span class="selo">da pergunta à decisão</span>`;
 
 /* ─── entrada com a conta Google ─── */
@@ -2435,7 +2437,7 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();S.instEv=e;if(S.pa
 addEventListener('appinstalled',()=>{S.instEv=null;marcaPasso('instalar');if(S.papel)render()});
 
 /* ─── erros e relatos: o app avisa o professor quando algo quebra ─── */
-const VERSAO='7.1';let nErros=0;const jaErro=new Set();
+const VERSAO='7.2';let nErros=0;const jaErro=new Set();
 function registraErro(onde,e){
   const tx=String(e&&(e.stack||e.message)||e||'').slice(0,900),k=onde+tx.slice(0,120);
   if(!tx||jaErro.has(k)||nErros>=5||/ResizeObserver|Script error|Failed to fetch|NetworkError|Load failed/i.test(tx))return;jaErro.add(k);nErros++;
@@ -2959,7 +2961,7 @@ function vQuemRecebe(){
 const codigo4=()=>String(Math.floor(1000+Math.random()*9000));
 function vProjetor(){
   const p=S.proj;if(!p)return moldura('','',true);
-  const pe=(b)=>`<footer class="pjpe"><span>Prof. Fagner Dias</span><div>${b||''}<button data-act="telacheia">Tela cheia</button><button data-act="sairproj">Sair</button></div></footer>`;
+  const pe=(b)=>`<footer class="pjpe"><span>Prof. Fagner Dias${marca()}</span><div>${b||''}<button data-act="telacheia">Tela cheia</button><button data-act="sairproj">Sair</button></div></footer>`;
   if(p.tipo==='chamada'){const x=AI[p.a],h=chamadaAberta(p.a),cod=S.codigos[p.a+'h'+p.h]||'····',al=alunosDe(x.d).length;
    if(h!==p.h)return `<div class="pj"><main class="pjm"><h1>Chamada encerrada</h1><p class="pjs">${hLb(p.h)} · Aula ${x.n}: ${esc(x.title)}</p><p class="pjs"><b id="pj-n">${p.n||0}</b> de ${al} presentes</p></main>${pe(`<button data-act="reabreproj">Abrir de novo</button><button data-act="projhor">${p.h===1?'2º horário':'1º horário'}</button>`)}</div>`;
    return `<div class="pj"><main class="pjm duo"><div><p class="pjs">${D[x.d].nome} · ${hLb(p.h)}</p><div class="pjc" id="pj-c">${cod}</div><div class="pjt"><i id="pj-t"></i></div><p class="pjs">Abra o app e digite o código, ou aponte a câmera.</p></div><div class="pjq"><div id="pj-q"></div><p class="pjs"><b id="pj-n">${p.n||0}</b> de ${al} presentes</p></div></main>${pe('<button data-act="encerraproj">Encerrar a chamada</button>')}</div>`}
@@ -3551,7 +3553,7 @@ function extras5(a){
 }
 function vInicioAluno(){
   const a=assunto(),u=urgente(),m=modelo();
-  return (u?`<div class="urg">${u}</div>`:'')+HOME5[m](a)+`<div class="ext">${extras5(a)}${insta()}</div>`+(m==='video'?'</section>':'');
+  return (u?`<div class="urg">${u}</div>`:'')+HOME5[m](a)+`<div class="ext">${extras5(a)}</div>`+(m==='video'?'</section>':'');
 }
 
 /* ─── topo das telas de dentro ─── */

@@ -6,7 +6,7 @@
 @font-face{font-family:Inter;src:url(fontes/inter-greek.woff2) format('woff2');font-weight:100 900;font-display:swap;unicode-range:U+0370-03FF}
 
 /* ════════ Modelos de visual: peças comuns ════════ */
-:root{--nv:57px;--alt:calc((100dvh - var(--tb) - var(--nv)) / var(--z))}
+:root{--nv:57px;--alt:calc((100dvh - var(--tb) - var(--nv) - 18px) / var(--z))}
 :root.teste{--tb:calc(52px + env(safe-area-inset-top,0px));--sat:0px}
 .teste body{padding-top:var(--tb)}
 [data-modelo] .app{min-height:calc((100dvh - var(--tb)) / var(--z))}
@@ -272,3 +272,10 @@
 [data-modelo] .row:has(>.dt>svg:only-child){grid-template-columns:30px 1fr auto}
 [data-modelo=caderno] .cab h2{border:0;padding:0}
 [data-modelo] .row>div{min-width:0}[data-modelo] .row .tt{overflow-wrap:anywhere;hyphens:auto}
+
+/* marca d'água do Instagram: uma linha fina sob o menu, sempre à vista e sem cobrir nada */
+.marca{display:flex;align-items:center;justify-content:flex-end;gap:4px;font:500 11px/1 var(--fu);letter-spacing:0;color:var(--mute);opacity:.85;pointer-events:none;user-select:none}.marca svg{width:11px;height:11px}
+[data-modelo] .nav .marca{grid-column:1/-1;height:19px;padding:0 14px 7px;margin-top:-1px}[data-modelo] .nav .marca svg{display:block}
+.app>.marca{margin-top:auto;padding-top:12px}
+.pjpe .marca{display:inline-flex;font-size:inherit;margin-left:16px;vertical-align:middle;color:inherit}.pjpe .marca svg{width:1em;height:1em}
+[data-modelo] .pj h1{color:inherit}
