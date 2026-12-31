@@ -256,6 +256,15 @@ service cloud.firestore {
         && novo().get('notas', {}) is map && novo().get('notas', {}).size() <= 60;
       allow delete: if professor() || (logado() && request.auth.uid == uid);
     }
+    // Foto e apelido de cada pessoa: só ela e o professor veem.
+    match /perfis/{uid} {
+      allow read: if professor() || (logado() && request.auth.uid == uid);
+      allow create, update: if (professor() || autorizado()) && request.auth.uid == uid && assinado()
+        && novo().keys().hasOnly(['uid', 'foto', 'apelido', 'modo', 'quando'])
+        && novo().modo in ['', 'foto', 'letra'] && novo().apelido is string && novo().apelido.size() <= 40
+        && novo().foto is string && novo().foto.size() <= 60000;
+      allow delete: if professor() || (logado() && request.auth.uid == uid);
+    }
     // Falhas do app e problemas relatados: o aluno só cria; o professor lê e apaga.
     match /erros/{id} {
       allow create: if logado() && assinado()

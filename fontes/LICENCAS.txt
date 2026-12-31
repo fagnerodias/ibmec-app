@@ -2,6 +2,12 @@ Inter e Inter Tight: SIL Open Font License 1.1
 
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 
+Frank Ruhl Libre, Libre Franklin e Host Grotesk: SIL Open Font License 1.1
+
+Copyright 2015 The Frank Ruhl Libre Project Authors (https://github.com/fontef/frankruhllibre)
+Copyright 2020 The Libre Franklin Project Authors (https://github.com/googlefonts/Libre-Franklin)
+Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk)
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://scripts.sil.org/OFL

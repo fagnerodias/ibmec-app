@@ -205,7 +205,7 @@ const RELOGIO={des:0,data:'',acerta(){
  soma(s,n){const[y,m,d]=s.split('-').map(Number),x=new RELOGIO.B0(Date.UTC(y,m-1,d+n));return x.toISOString().slice(0,10)},B0:Date};
 if(!FIREBASE.apiKey){class FD extends RELOGIO.B0{constructor(...a){if(a.length===0)super(RELOGIO.B0.now()+RELOGIO.des);else super(...a)}static now(){return RELOGIO.B0.now()+RELOGIO.des}}window.Date=FD;RELOGIO.acerta()}
 const FBV='10.12.2',GS='https://www.gstatic.com/firebasejs/'+FBV+'/';
-const REGRAS_V=4;
+const REGRAS_V=5;
 let falando=false,falaId='';
 const PARTE=700*1024,PARTE_AL=600*1024;
 const b64=buf=>{let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
@@ -359,7 +359,7 @@ function loja(B,real){
    sair:()=>S.F?S.F.signOut(S.F.auth):null
   };
   if(!real)L.zerar=B.zerar;
-  Object.assign(L,lojaMais(B,real,sinal,inc),lojaV4(B));
+  Object.assign(L,lojaMais(B,real,sinal,inc),lojaV4(B,inc));
   if(B.local){const G=B.local;G.local=null;L.local=loja(G,real)}
   return L;
 }
@@ -623,6 +623,15 @@ service cloud.firestore {
         && novo().get('notas', {}) is map && novo().get('notas', {}).size() <= 60;
       allow delete: if professor() || (logado() && request.auth.uid == uid);
     }
+    // Foto e apelido de cada pessoa: só ela e o professor veem.
+    match /perfis/{uid} {
+      allow read: if professor() || (logado() && request.auth.uid == uid);
+      allow create, update: if (professor() || autorizado()) && request.auth.uid == uid && assinado()
+        && novo().keys().hasOnly(['uid', 'foto', 'apelido', 'modo', 'quando'])
+        && novo().modo in ['', 'foto', 'letra'] && novo().apelido is string && novo().apelido.size() <= 40
+        && novo().foto is string && novo().foto.size() <= 60000;
+      allow delete: if professor() || (logado() && request.auth.uid == uid);
+    }
     // Falhas do app e problemas relatados: o aluno só cria; o professor lê e apaga.
     match /erros/{id} {
       allow create: if logado() && assinado()
@@ -776,8 +785,9 @@ async function boot(){
   S.F=F;
   F.getRedirectResult(F.auth).catch(()=>{});
   F.onAuthStateChanged(F.auth,async u=>{
+   if(S.trocando)return;
    if(!u){S.papel='login';S.uid=null;return render()}
-   S.uid=u.uid;S.email=u.email||'';S.nomeG=u.displayName||'';
+   S.uid=u.uid;S.email=u.email||'';S.nomeG=u.displayName||'';S.fotoG=/^https:\/\/[\w.-]+\.googleusercontent\.com\//.test(u.photoURL||'')?u.photoURL:'';S.perfil=perfilLocal();trocouConta(u.uid);
    S.loja=loja(bancoFire(F,F.db),true);
    if(await ehProfessor(u)){S.papel='prof';S.tela='inicio';await Promise.all([carregaComum(),carregaTurma()]);render();return irPara(lerHash())}
    S.papel='aluno';await entradaAluno();irPara(lerHash());
@@ -824,7 +834,7 @@ async function irPara(r){
    else if(r==='alertas'){return on.alertas()}
    else if(r==='prova'){const pv=L.find(x=>x.d===S.disc&&x.kind==='prova'&&!x.op&&x.date>=hoje());S.mapaB=pv&&/AP2/.test(pv.title)?'b2':'b1';S.tela='mapa'}
    else if(r==='revisao'){return on.revisao()}
-   else if(['ajustes','glossario','caderno','instalar'].includes(r)){if(r==='ajustes')S.notif=await estadoNotif();S.tela=r}
+   else if(['ajustes','glossario','caderno','instalar'].includes(r)){if(r==='ajustes'){S.notif=await estadoNotif();S.ajSec=''}S.tela=r}
    else if(a==='presenca'){return presencaPorLink(b)}
    else if(a==='questionario'&&QT[b]){S.tela='questionario';S.qtipo=b}
    else return;
@@ -949,11 +959,11 @@ function vAluno(){
   const nav=navBar([['inicio',MODELOS[modelo()].aba,I.casa],['aulas','Aulas',I.lista],['estudar','Estudar',I.estudo],['msg','Mural',I.mural,n.tot||''],['cal','Agenda',I.cal]],sec);
   return moldura((S.previa?faixaPrevia():'')+cabAluno()+c,nav,false,t);
 }
-function banda(extra){return cab5(`<span class="av"><img src="${IMG.rosto}" alt=""></span><span class="cabm"><b>Prof. Fagner Dias</b><small>${S.papel==='prof'?S.demo?'central do professor, demonstração':'central do professor':D[S.disc]?D[S.disc].curto:''}</small></span>`,`<span class="cabi">${extra||''}</span>`)}
+function banda(extra){return cab5(`${S.papel==='prof'?'':`<span class="av"><img src="${IMG.rosto}" alt=""></span>`}<span class="cabm"><b>Prof. Fagner Dias</b><small>${S.papel==='prof'?S.demo?'central do professor, demonstração':'central do professor':D[S.disc]?D[S.disc].curto:''}</small></span>`,`<span class="cabi">${extra||''}</span>`)}
 function cabAluno(){return ['inicio','aula'].includes(S.tela)?'':cab5(`<span class="cabm"><b>${D[S.disc].nome}</b></span>`,`<span class="cabi">${iconesAluno()}</span>`)}
 function proxAula(d){const t=hoje();return L.find(x=>x.d===d&&x.kind==='aula'&&x.date>=t)}
 const chamadaAberta=id=>{const c=(S.cfg[id]||{}).chamada;return c&&c.ate>Date.now()?c.h:0};
-function boasVindas(){return `Bem-vindo à disciplina ${D[S.disc].nome}. Eu sou o professor Fagner. Aqui você encontra as aulas, o esquenta da véspera, as pílulas e o quiz de saída. ${D[S.disc].lede}`}
+function boasVindas(){return `Oi${chamado()?', '+chamado():''}! Aqui é a disciplina ${D[S.disc].nome}. Eu sou o professor Fagner. Aqui você encontra as aulas, o esquenta da véspera, as pílulas e o quiz de saída. ${D[S.disc].lede}`}
 function vMeuSemestre(){
   const d=S.disc,t=hoje(),f=faltasAluno(),lim=+S.mural.limiteFaltas||0;
   const qz=L.filter(x=>x.d===d&&x.quiz),feitos=qz.filter(x=>S.minhas[x.id]).length;
@@ -1108,7 +1118,7 @@ const avisado=(x,k)=>!!(S.cfg[x.id]||{})[k];
 function vHojeProf(){
   const t=hoje(),fut=L.filter(x=>x.kind==='aula'&&x.date>=t);
   let h=S.demo?`<p class="aviso">Modo demonstração: o Firebase ainda não foi configurado. Os alunos e as respostas são de exemplo e ficam só neste aparelho.</p>`:'';
-  if(!S.demo&&(+S.conf.regras||0)<REGRAS_V)h+=`<div class="card" style="border-color:var(--ocre)"><div class="chip" style="color:var(--ocre)">Funções novas</div><h3 style="margin:4px 0 6px">Atualizar as regras de segurança</h3><p class="peq mut">A chamada com código que muda, o caderno do aluno e os relatos de problema precisam das regras novas. O Google pede a sua conta uma vez.</p><button class="btn pri" style="margin-top:10px" data-act="publicar">Atualizar agora</button></div>`;
+  if(!S.demo&&(+S.conf.regras||0)<REGRAS_V)h+=`<div class="card" style="border-color:var(--ocre)"><div class="chip" style="color:var(--ocre)">Funções novas</div><h3 style="margin:4px 0 6px">Atualizar as regras de segurança</h3><p class="peq mut">A foto e o apelido de cada pessoa precisam das regras novas para aparecer em todos os aparelhos. O Google pede a sua conta uma vez.</p><button class="btn pri" style="margin-top:10px" data-act="publicar">Atualizar agora</button></div>`;
   const hj=L.filter(x=>x.kind==='aula'&&x.date===t);
   hj.forEach(x=>{h+=`<div class="card alerta"><div class="chip">${dot(x.d)}Hoje · ${D[x.d].nome}</div><h3 style="margin:2px 0 10px">Aula ${x.n}: ${esc(x.title)}</h3><div class="btns"><button class="btn pri" data-act="abrir" data-a="${x.id}">Abrir a aula</button><button class="btn" data-act="projchamada" data-a="${x.id}">Projetar a chamada</button></div></div>`});
   h+=vEsperando();
@@ -1183,7 +1193,7 @@ function vVerTarefa(){
 function vConversaProf(){
   const u=S.conversa,ms_=Object.values(S.msgs).filter(m=>m.uid===u).sort((a,b)=>ms(a.quando)-ms(b.quando)),ac=S.aces[u]||{};
   return `<button class="lk voltar" data-act="tab" data-t="msg" data-s="conversas">← Conversas</button>
-  <div><div class="chip">${dot(ac.disciplina||'mu')}${D[ac.disciplina]?.nome||''}</div><h1 style="margin-top:4px">${esc(nomeDe(u))}</h1></div>
+  <div><div class="chip">${dot(ac.disciplina||'mu')}${D[ac.disciplina]?.nome||''}${apelidoDe(u)?' · como chamar: '+esc(apelidoDe(u)):''}</div><h1 style="margin-top:4px">${esc(nomeDe(u))}</h1></div>
   ${bolhas(ms_,'prof')||'<p class="mut peq">Nenhuma mensagem ainda.</p>'}
   <div class="campo"><label for="msg">Responder</label><textarea id="msg" rows="3" maxlength="3000">${esc(S.f.msg||'')}</textarea></div>
   <label class="opc"><input type="checkbox" id="mn" checked>Notificar o aluno no celular</label>
@@ -1212,7 +1222,7 @@ function vTurmas(){
     const k=S.turma,al=alunosDe(k).sort(porNome),hs=horariosFeitos(k).length;
     h+=al.length?`<p class="mut peq">${al.length} aluno${al.length>1?'s':''}. Quiz: acertos sobre as perguntas respondidas${S.tent?', recalculados a partir de cada resposta gravada':''}. Presença: horários com chamada (${hs}). A regra que converte acertos nos 5 pts da AC ainda está em aberto.</p>
     <div class="btns">${S.tent?'':'<button class="btn lin" data-act="recalcular">Recalcular o quiz pelas respostas gravadas</button>'}<button class="btn" data-act="csv" data-d="${k}">Baixar o boletim</button><button class="btn" data-act="freq" data-d="${k}">Baixar a frequência</button><button class="btn" data-act="painel" data-d="${k}">Painel da turma</button>${S.demo?'':'<button class="btn lin" data-act="atualizaturma">Atualizar</button>'}</div>
-    <div class="rolagem"><table class="bol"><thead><tr><th>Aluno</th><th class="n">Quiz</th><th class="n">Presença</th><th class="n">Entregas</th><th></th></tr></thead><tbody>${al.map(id=>{const b=linhaBoletim(id,k);return `<tr><td>${esc(nomeDe(id))}<div class="mut" style="font-size:12px">${esc(S.insc[id].matricula)}</div></td><td class="n">${b.q.to?Math.round(100*b.q.ac/b.q.to)+'%':'–'}<div class="mut" style="font-size:12px">${b.q.n}/${b.q.feitos}</div></td><td class="n">${b.hs?b.p+'/'+b.hs:'–'}${b.hs-b.p?`<div class="mut" style="font-size:12px">${Math.floor((b.hs-b.p)/2)} no SIA</div>`:''}</td><td class="n">${b.tf?b.en+'/'+b.tf:'–'}</td><td class="n"><button class="lk" style="min-height:36px;font-size:13px;color:var(--err)" data-act="encerrar" data-u="${esc(id)}">Remover</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">Nenhum aluno autorizado nesta disciplina ainda.</p>';
+    <div class="rolagem"><table class="bol"><thead><tr><th>Aluno</th><th class="n">Quiz</th><th class="n">Presença</th><th class="n">Entregas</th><th></th></tr></thead><tbody>${al.map(id=>{const b=linhaBoletim(id,k);return `<tr><td><div class="alun">${avatarDe(id,32)}<div>${esc(nomeDe(id))}<div class="mut" style="font-size:12px">${esc(S.insc[id].matricula)}</div></div></div></td><td class="n">${b.q.to?Math.round(100*b.q.ac/b.q.to)+'%':'–'}<div class="mut" style="font-size:12px">${b.q.n}/${b.q.feitos}</div></td><td class="n">${b.hs?b.p+'/'+b.hs:'–'}${b.hs-b.p?`<div class="mut" style="font-size:12px">${Math.floor((b.hs-b.p)/2)} no SIA</div>`:''}</td><td class="n">${b.tf?b.en+'/'+b.tf:'–'}</td><td class="n"><button class="lk" style="min-height:36px;font-size:13px;color:var(--err)" data-act="encerrar" data-u="${esc(id)}">Remover</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">Nenhum aluno autorizado nesta disciplina ainda.</p>';
   }
   return h;
 }
@@ -1426,7 +1436,7 @@ async function recarregaProf(calma){if(calma===true&&!S.demo&&Date.now()-ultProf
 const ir=(tela,extra)=>{Object.assign(S,extra||{});S.tela=tela;S.f={};render();scrollTo(0,0)};
 const on={
  google(){entrarGoogle()},
- async sair(){pararFala();paraEscutas();tiraFaixa();selo(0);if(meuToken)try{await S.loja.tirarAparelho(await idAparelho())}catch(e){}try{await S.loja.sair()}catch(e){}S.papel='login';S.uid=null;S.disc=null;S.tela='inicio';render();await limpaAparelho()},
+ async sair(){pararFala();paraEscutas();tiraFaixa();selo(0);if(meuToken)await soltaAparelho();try{await S.loja.sair()}catch(e){}S.papel='login';S.uid=null;S.disc=null;S.tela='inicio';render();await limpaAparelho()},
  async tab(d){S.tela=d.t;S.f={};S.edita=null;if(d.s)S.sub=d.s;if(d.t==='cal')S.cal=null;
   if(S.papel==='prof'&&['turmas','msg','inicio'].includes(d.t))await recarregaProf(true);
   if(S.papel==='aluno'&&!S.previa&&['inicio','msg','estudar'].includes(d.t))await atualizaAluno();
@@ -1569,16 +1579,16 @@ const on={
  freq(d){baixar(new Blob([csvFreq(d.d)],{type:'text/csv;charset=utf-8'}),'Frequencia '+D[d.d].curto+' '+hoje()+'.csv')},
  async previa(d){
   const disc=d.d||'mu',lr=S.loja;
-  S.salvo={loja:lr,papel:S.papel,tela:S.tela,aula:S.aula,sub:S.sub};
+  S.salvo={perfil:S.perfil,loja:lr,papel:S.papel,tela:S.tela,aula:S.aula,sub:S.sub};
   const nada=async()=>{};
-  S.loja=Object.assign({},lr,{inscrever:nada,responder:nada,tentar:nada,marcaLido:nada,mandar:nada,entregar:nada,presenca:nada,evento:nada,tocar:nada,abrirMaterial:nada,salvarPrefs:nada,salvarPrefs2:nada,salvarCaderno:nada,relatar:nada,avaliar:nada,votar:nada,novaDuvida:nada,setDuvida:nada,apagarDuvida:nada,salvarRevisao:nada,responderQ:nada});
-  S.papel='aluno';S.previa=true;S.uid='previa';S.disc=disc;S.minhas={};S.q={};S.cal=null;S.sub='avisos';
+  S.loja=Object.assign({},lr,{inscrever:nada,responder:nada,tentar:nada,marcaLido:nada,mandar:nada,entregar:nada,presenca:nada,evento:nada,tocar:nada,abrirMaterial:nada,salvarPrefs:nada,salvarPrefs2:nada,salvarCaderno:nada,salvarPerfil:nada,relatar:nada,avaliar:nada,votar:nada,novaDuvida:nada,setDuvida:nada,apagarDuvida:nada,salvarRevisao:nada,responderQ:nada});
+  S.papel='aluno';S.previa=true;S.uid='previa';S.perfil={};S.disc=disc;S.minhas={};S.q={};S.cal=null;S.sub='avisos';
   S.mural=S.muralP[disc]||{};S.leit={avisos:Date.now(),conversa:Date.now(),duvidas:Date.now(),central:Date.now()-2*864e5};S.cad=S.demo?exemploCad(disc):{};S.cart=null;S.volta=null;S.conv=[];S.minhasEnt={};S.minhasPres={};S.notif='sem';
   S.mats=Object.fromEntries(Object.entries(S.matP).filter(([,m])=>m.d===disc));S.aber={};S.prefs=null;S.minhasAv={};S.duv=Object.fromEntries(Object.entries(S.duvP).filter(([,v])=>v.d===disc));S.nota=null;S.grupo=null;S.meusQ={};S.rev=null;S.vivo=S.vivoP[disc]||null;S.meuVoto={};S.qrsp={};S.min={};S.revAtual=null;S.simul=null;S.simBanco={};
   if(d.a){S.aula=d.a;S.tela='aula'}else S.tela='inicio';
   render();scrollTo(0,0);
  },
- sairprevia(){const s=S.salvo;S.cad={};S.loja=s.loja;S.papel=s.papel;S.tela=s.tela;S.aula=s.aula;S.sub=s.sub;S.previa=false;S.q={};S.cal=null;S.uid=S.F&&S.F.auth.currentUser?S.F.auth.currentUser.uid:null;render()},
+ sairprevia(){const s=S.salvo;S.cad={};S.perfil=s.perfil||{};S.loja=s.loja;S.papel=s.papel;S.tela=s.tela;S.aula=s.aula;S.sub=s.sub;S.previa=false;S.q={};S.cal=null;S.uid=S.F&&S.F.auth.currentUser?S.F.auth.currentUser.uid:null;render()},
  async zerar(){await mudaTeste('zera')}
 };
 async function lerCodigo(id){const h=chamadaAberta(id);if(!h)return;try{const c=await S.loja.codigoChamada(id,h);if(c&&c.codigo)S.codigos[id+'h'+h]=c.codigo}catch(e){}}
@@ -1747,7 +1757,7 @@ Object.assign(MODELO,{
 /* carregamento */
 async function carregaAlunoMais(){
   const u=S.uid,d=S.disc,Lj=S.loja,c=p=>p.then(v=>v,()=>null);
-  const[ma,ab,pf,av,du,nt,gr,qs,rv,vv,s1,s2]=await Promise.all([c(Lj.materiais(d)),c(Lj.aberturasDe('uid',u)),c(Lj.prefs(u)),c(Lj.avaliacoesDe('uid',u)),c(Lj.duvidas(d)),c(Lj.nota(u)),c(Lj.meuGrupo(u)),c(Lj.meusQuestionarios(u)),c(Lj.revisao(u)),c(Lj.vivo(d)),c(Lj.simulado(d+'-b1')),c(Lj.simulado(d+'-b2'))]);
+  const[ma,ab,pf,av,du,nt,gr,qs,rv,vv,s1,s2]=await Promise.all([c(Lj.materiais(d)),c(Lj.aberturasDe('uid',u)),c(Lj.prefs(u)),c(Lj.avaliacoesDe('uid',u)),c(Lj.duvidas(d)),c(Lj.nota(u)),c(Lj.meuGrupo(u)),c(Lj.meusQuestionarios(u)),c(Lj.revisao(u)),c(Lj.vivo(d)),c(Lj.simulado(d+'-b1')),c(Lj.simulado(d+'-b2')),c(Lj.perfil(u)).then(recebePerfil)]);
   S.mats=ma||{};S.aber={};for(const k in ab||{})S.aber[ab[k].mat]=ab[k];
   S.prefs=pf;S.minhasAv={};for(const k in av||{})S.minhasAv[av[k].aula]=av[k];
   S.duv=du||{};S.nota=nt;S.grupo=gr;S.meusQ={};for(const k in qs||{})S.meusQ[qs[k].tipo]=qs[k];S.rev=rv;
@@ -1761,8 +1771,8 @@ async function recebeVivo(v){
 const ultimasAulas=()=>Object.keys(D).map(d=>L.filter(x=>x.d===d&&x.kind==='aula'&&x.date<=hoje()&&dias(x.date)>=-7).at(-1)).filter(Boolean);
 async function carregaTurmaMais(){
   const Lj=S.loja,c=p=>p.then(v=>v||{},()=>({}));
-  const[ma,du,nt,qs,pf,gr]=await Promise.all([c(Lj.todosMateriais()),c(Lj.todasDuvidas()),c(Lj.notas()),c(Lj.questionarios()),c(Lj.todasPrefs()),Promise.all(Object.keys(D).map(d=>Lj.gruposProf(d).catch(()=>null)))]);
-  S.matP=ma;S.duvP=du;S.notasP=nt;S.qP=qs;S.prefsP=pf;Object.keys(D).forEach((d,i)=>S.gruposP[d]=gr[i]);
+  const[pe,ma,du,nt,qs,pf,gr]=await Promise.all([c(Lj.perfis()),c(Lj.todosMateriais()),c(Lj.todasDuvidas()),c(Lj.notas()),c(Lj.questionarios()),c(Lj.todasPrefs()),Promise.all(Object.keys(D).map(d=>Lj.gruposProf(d).catch(()=>null)))]);
+  S.perfisP=pe;if(S.papel==='prof')recebePerfil(pe[S.uid]);S.matP=ma;S.duvP=du;S.notasP=nt;S.qP=qs;S.prefsP=pf;Object.keys(D).forEach((d,i)=>S.gruposP[d]=gr[i]);
   await Promise.all([...Object.keys(D).map(lerVivo),...ultimasAulas().map(x=>lerAvaliacoes(x.d,x.id))]);
 }
 async function lerAvaliacoes(d,aula){try{const o=aula?await S.loja.avaliacoesDe('aula',aula):await S.loja.avaliacoesDe('d',d);L.filter(x=>x.kind==='aula'&&(aula?x.id===aula:x.d===d)).forEach(x=>S.avP[x.id]={});for(const k in o){const v=o[k];(S.avP[v.aula]=S.avP[v.aula]||{})[v.uid]=v}}catch(e){}}
@@ -1907,7 +1917,7 @@ const duvNovas=()=>Object.values(S.duv).filter(x=>x.uid===S.uid&&x.resposta&&ms(
 /* ─── aluno: agenda, notificações e privacidade ─── */
 function vAgendaMais(){
   return `<div class="card"><h3>No calendário do celular</h3><p class="peq mut" style="margin:4px 0 10px">Aulas, provas e prazos, com lembrete na véspera às 18h. Baixe de novo quando o professor criar tarefas.</p><button class="btn" data-act="ics">${I.cal.replace('<svg','<svg width="20" height="20"')}Baixar o calendário</button></div>
-  <button class="row" data-act="ajustes"><div class="dt" style="color:var(--teal)">${I.ajuste.replace('<svg','<svg width="24" height="24"')}</div><div><div class="tt">Ajustes</div><div class="sb">Alertas, tamanho do texto, instalar, privacidade</div></div><div class="ic">›</div></button>`;
+  <button class="row" data-act="ajustes"><div class="dt" style="color:var(--teal)">${I.ajuste.replace('<svg','<svg width="24" height="24"')}</div><div><div class="tt">Conta e ajustes</div><div class="sb">Conta, foto, aparência, alertas e privacidade</div></div><div class="ic">›</div></button>`;
 }
 function icsDe(d){
   const ex=s=>String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
@@ -1925,12 +1935,12 @@ function vPrivacidade(){
   const sec=(t,p)=>`<div class="sec"><h2>${t}</h2><p class="peq">${p}</p></div>`;
   return `<button class="lk voltar" data-act="voltapriv">← Voltar</button><div><h1>Como seus dados são usados</h1><p class="mut peq" style="margin-top:4px">App das disciplinas do Prof. Fagner Dias no IBMEC-DF, semestre 2027.1.</p></div>`+
   sec('Quem cuida','O professor Fagner Dias, responsável pelas disciplinas Análise Multivariada, Econometria I e Métodos Preditivos.')+
-  sec('O que o app guarda','Nome, matrícula, e-mail da conta Google e disciplina; presenças; respostas dos quizzes, da revisão do dia e dos simulados; entregas e arquivos; mensagens e dúvidas; avaliações das aulas e respostas aos questionários; o que você abriu no app (pílulas e materiais); o seu caderno (anotações, estrelas, cartões e como você avalia o próprio estudo); os problemas que você relatar e as falhas do app no seu aparelho; o aparelho, se você ligar os alertas; e as notas que o professor publicar.')+
+  sec('O que o app guarda','Nome, matrícula, e-mail da conta Google e disciplina; presenças; respostas dos quizzes, da revisão do dia e dos simulados; entregas e arquivos; mensagens e dúvidas; avaliações das aulas e respostas aos questionários; o que você abriu no app (pílulas e materiais); o seu caderno (anotações, estrelas, cartões e como você avalia o próprio estudo); os problemas que você relatar e as falhas do app no seu aparelho; o aparelho, se você ligar os alertas; e as notas que o professor publicar. A foto e o apelido só entram se você colocar.')+
   sec('Para quê','Organizar a disciplina, fazer a chamada, calcular a parte da AC que vem dos quizzes, falar com você e melhorar as aulas. Os lembretes automáticos usam a agenda, os prazos e a última vez que você abriu o app. O e-mail só entra se você marcar essa opção em Ajustes.')+
-  sec('Quem vê','Só o professor. O caderno é a exceção: o app não mostra as suas anotações a ele. Os colegas não veem os seus dados. Nas dúvidas da turma, eles leem a pergunta sem o seu nome. Se o professor formar grupos pelo app, cada aluno vê o nome dos colegas do próprio grupo. Nas avaliações das aulas e nos questionários, o professor vê as respostas sem o seu nome.')+
+  sec('Quem vê','Só o professor. Isso vale também para a foto e o apelido. O caderno é a exceção: o app não mostra as suas anotações a ele. Os colegas não veem os seus dados. Nas dúvidas da turma, eles leem a pergunta sem o seu nome. Se o professor formar grupos pelo app, cada aluno vê o nome dos colegas do próprio grupo. Nas avaliações das aulas e nos questionários, o professor vê as respostas sem o seu nome.')+
   sec('Onde fica','No Firebase, um serviço do Google, com regras de acesso que só deixam cada aluno ler o que é dele e o que é da própria turma.')+
   sec('Por quanto tempo','Até o fim do semestre, depois do prazo de revisão das notas. Depois disso, o professor apaga os dados do app. O registro oficial de notas e faltas é o do SIA.')+
-  sec('Seus direitos','Você pode pedir uma cópia dos seus dados, a correção ou a exclusão. Escreva ao professor na conversa do app ou fale com ele na aula.')+
+  sec('Seus direitos','Você baixa uma cópia dos seus dados em Conta › Dados e privacidade, e ali também pede a correção ou a exclusão. Se preferir, escreva ao professor na conversa do app ou fale com ele na aula.')+
   sec('Pesquisa','As avaliações das aulas e os questionários não valem nota. As respostas só entram em pesquisa acadêmica com a sua autorização, pedida no próprio questionário, e com o projeto aprovado por um comitê de ética em pesquisa.')+'<div style="height:16px"></div>';
 }
 
@@ -2226,7 +2236,7 @@ async function dadosDisciplina(k){
   for(const c of COLS_ALUNO){const v=await Lj.listaTudo(c).catch(()=>({}));o.colecoes[c]={};for(const id in v)if(v[id]&&U.has(v[id].uid))o.colecoes[c][id]=v[id]}
   o.colecoes.duvidas=await Lj.listaTudo('duvidas','d',k).catch(()=>({}));
   const por=async c=>{const v=await Lj.listaTudo(c).catch(()=>({}));o.colecoes[c]={};for(const id in v)if(U.has(id))o.colecoes[c][id]=v[id]};
-  await Promise.all(['prefs','leituras','revisoes','notas','meugrupo'].map(por));
+  await Promise.all(['prefs','leituras','revisoes','notas','meugrupo','perfis'].map(por));
   o.colecoes.materiais=Object.fromEntries(Object.entries(S.matP).filter(([,m])=>m.d===k));o.mural=S.muralP[k]||{};o.grupos=S.gruposP[k]||null;
   return{o,us};
 }
@@ -2415,17 +2425,17 @@ const HORA_INI=7,HORA_FIM=21;
 const foraDeHora=()=>{const h=new Date().getHours();return h<HORA_INI||h>=HORA_FIM};
 const horaAgora=()=>new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}).replace(':','h');
 const curtoP=x=>x.title.split('·')[0].trim();
-Object.assign(S,{cad:{},erros:{},agend:{},robo:null,alSec:'agora',proj:null,cart:null,busca:'',mapaB:'b1',leitAntes:0,instEv:null});
+Object.assign(S,{perfil:{},perfisP:{},fotoG:'',fotoN:null,ajSec:'',ajVolta:null,trocando:false,cad:{},erros:{},agend:{},robo:null,alSec:'agora',proj:null,cart:null,busca:'',mapaB:'b1',leitAntes:0,instEv:null});
 
 /* ajustes deste aparelho: tamanho do texto, aparência e velocidade do áudio */
 let AJ=null;const ajuste=()=>{let a=AJ;if(!a){a={};try{a=JSON.parse(localStorage.getItem('ibmec-ajuste')||'{}')}catch(e){}}return{z:[1,1.12,1.25].includes(a.z)?a.z:1,tema:['light','dark'].includes(a.tema)?a.tema:'',vel:[.75,1,1.25,1.5,1.75].includes(a.vel)?a.vel:1,modelo:MODELOS[a.modelo]?a.modelo:''}};
 const setAjuste=p=>{AJ=Object.assign(ajuste(),p);try{localStorage.setItem('ibmec-ajuste',JSON.stringify(AJ))}catch(e){}aplicaAjuste()};
-function aplicaAjuste(){const a=ajuste(),r=document.documentElement;if(a.tema)r.dataset.theme=a.tema;else delete r.dataset.theme;r.style.setProperty('--z',a.z);app.style.zoom=a.z===1?'':a.z;const m=modelo();r.dataset.modelo=m;const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=MODELOS[m].tema;if(window.PIL){PIL.vel=a.vel;if(PIL.pele&&r._pele!==m){r._pele=m;PIL.pele(null);PIL.redesenha()}}if(S.demo)barraTeste()}
+function aplicaAjuste(){const a=ajuste(),r=document.documentElement;if(a.tema)r.dataset.theme=a.tema;else delete r.dataset.theme;r.style.setProperty('--z',a.z);app.style.zoom=a.z===1?'':a.z;const m=modelo();r.dataset.modelo=m;const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=MODELOS[m].tema[escuro()?1:0];if(window.PIL){PIL.vel=a.vel;if(PIL.pele&&r._pele!==m){r._pele=m;PIL.pele(m===MODELO_PADRAO?null:m);PIL.redesenha()}}if(S.demo)barraTeste()}
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();S.instEv=e;if(S.papel&&['inicio','ajustes','instalar'].includes(S.tela))render()});
 addEventListener('appinstalled',()=>{S.instEv=null;marcaPasso('instalar');if(S.papel)render()});
 
 /* ─── erros e relatos: o app avisa o professor quando algo quebra ─── */
-const VERSAO='7.0';let nErros=0;const jaErro=new Set();
+const VERSAO='7.1';let nErros=0;const jaErro=new Set();
 function registraErro(onde,e){
   const tx=String(e&&(e.stack||e.message)||e||'').slice(0,900),k=onde+tx.slice(0,120);
   if(!tx||jaErro.has(k)||nErros>=5||/ResizeObserver|Script error|Failed to fetch|NetworkError|Load failed/i.test(tx))return;jaErro.add(k);nErros++;
@@ -2436,8 +2446,9 @@ addEventListener('unhandledrejection',e=>{if(!/permission|offline|network|unavai
 const vQuebrou=()=>moldura(`<div class="capa"><img src="${IMG.lupa}" alt=""><h1>Algo não abriu direito</h1><p class="sub">O problema já foi registrado para o professor. Recarregue o app para continuar.</p><button class="btn pri" data-act="recarregar">Recarregar</button></div>`,'',true);
 
 /* ─── armazenamento ─── */
-function lojaV4(B){return{
-  caderno:uid=>B.get('caderno/'+uid),salvarCaderno:(uid,p)=>B.set('caderno/'+uid,Object.assign({},p,{uid,quando:B.agora()}),true),
+function lojaV4(B,inc){return{
+  perfis:()=>inc('perfis'),
+  caderno:uid=>B.get('caderno/'+uid),perfil:uid=>B.get('perfis/'+uid),salvarPerfil:(uid,v)=>B.set('perfis/'+uid,{uid,foto:v.foto||'',apelido:v.apelido||'',modo:v.modo||'',quando:B.agora()}),salvarCaderno:(uid,p)=>B.set('caderno/'+uid,Object.assign({},p,{uid,quando:B.agora()}),true),
   relatar:v=>B.set('erros/'+novoId(),Object.assign({},v,{quando:B.agora()})),relatos:()=>B.lista('erros'),
   agendados:()=>B.get('professor/agendados').then(v=>v&&v.itens||{}),setAgendado:(id,v)=>B.set('professor/agendados',{itens:{[id]:v}},true),tirarAgendado:id=>B.tira('professor/agendados','itens.'+id),
   robo:()=>B.get('professor/robo'),setRobo:p=>B.set('professor/robo',p,true),
@@ -2457,9 +2468,9 @@ async function salvaCad(p){
 
 /* ─── cabeçalho: busca e sino ─── */
 const btIco=(act,ic,lb,n)=>`<button class="hic" data-act="${act}" aria-label="${lb}${n?': '+n+' novos':''}">${ico(ic)}${n?`<span class="badge">${n>9?'9+':n}</span>`:''}</button>`;
-const iconesAluno=()=>btIco('busca',I.lupa,'Buscar')+btIco('alertas',I.sino,'Alertas',novosAlertas());
+const iconesAluno=()=>btIco('busca',I.lupa,'Buscar')+btIco('alertas',I.sino,'Alertas',novosAlertas())+btConta();
 const faixaPrevia=()=>`<div class="faixap"><span>Prévia: o app como o aluno vê</span><button data-act="sairprevia">Sair</button></div>`;
-const iconesProf=()=>btIco('busca',I.lupa,'Buscar')+btIco('alertas',I.sino,'Alertas',novidadesProf().length+paraAvisar().length);
+const iconesProf=()=>btIco('busca',I.lupa,'Buscar')+btIco('alertas',I.sino,'Alertas',novidadesProf().length+paraAvisar().length)+btConta();
 
 /* ─── aluno: tudo o que pode virar alerta, montado do que já está no app ─── */
 function alertasAluno(){
@@ -2486,7 +2497,7 @@ const haQuanto=v=>{const m=Math.max(0,(Date.now()-v)/6e4);return m<1?'agora':m<6
 function linhaAlerta(a,novo){return `<button class="al${novo?' novo':''}${a.oc?' forte':''}" data-act="iralerta" data-ir="${esc(a.ir)}"><span class="ali">${ico(a.ic,22)}</span><span class="alt"><b>${esc(a.tit)}</b>${a.sub?`<span>${esc(a.sub)}</span>`:''}<small>${haQuanto(a.quando)}</small></span></button>`}
 function vAlertasAluno(){
   const xs=alertasAluno(),c=S.leitAntes,nv=xs.filter(a=>a.quando>c),an=xs.filter(a=>a.quando<=c);
-  let h=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h1>Alertas</h1><button class="lk" data-act="ajustes">Ajustes</button></div>`;
+  let h=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h1>Alertas</h1><button class="lk" data-act="ajustes" data-s="alertas">O que receber</button></div>`;
   if(S.notif!=='ligado')h+=vLigarAlertas(false);
   if(nv.length)h+=`<div class="sec"><h2 style="margin:4px 0">Novos</h2><div class="als">${nv.map(a=>linhaAlerta(a,true)).join('')}</div></div>`;
   if(an.length)h+=`<div class="sec"><h2 style="margin:8px 0 4px">Anteriores</h2><div class="als">${an.map(a=>linhaAlerta(a,false)).join('')}</div></div>`;
@@ -2523,7 +2534,7 @@ const marcaPasso=k=>{try{const p=passosFeitos();p[k]=1;localStorage.setItem('ibm
 function listaPassos(){
   const f=S.previa?{}:passosFeitos(),o=[];
   if(PL.uso)o.push(['uso',!S.previa&&usoVisto(),'Ver como usar o app',PIL.tempo('uso').replace(/ s$/,'')+', com a voz do professor','data-act="uso"']);
-  o.push(['alertas',S.notif==='ligado','Ligar os alertas','Véspera, prova, prazo e respostas','data-act="ajustes"']);
+  o.push(['alertas',S.notif==='ligado','Ligar os alertas','Véspera, prova, prazo e respostas','data-act="ajustes" data-s="alertas"']);
   if(sistema()!=='Computador'||S.previa)o.push(['instalar',instalado()||f.instalar,'Colocar o app na tela inicial','Abre com um toque','data-act="instalar"']);
   o.push(['agenda',f.agenda,'Levar as datas para o calendário','Aulas, provas e prazos','data-act="ics"']);
   const pp=pilulasDe(S.disc)[0];if(pp)o.push(['pilula',f.pilula||Object.keys((S.cad&&S.cad.vistas)||{}).length>0,'Ver a primeira pílula',PIL.tempo(pp)+', com a voz do professor',`data-act="pilula" data-a="${pp}"`]);
@@ -2535,25 +2546,119 @@ function vPassos(){
   return `<div class="card passos"><div class="ln"><h3>Primeiros passos</h3><span class="peq mut">${n} de ${o.length}</span></div>${falta.map(([k,ok,t,s,act])=>`<button class="passo" ${act}><span class="pbol">${o.findIndex(x=>x[0]===k)+1}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}${S.previa?'':'<button class="lk" style="font-size:13px;min-height:36px;color:var(--mute)" data-act="fimpassos">Não mostrar mais</button>'}</div>`;
 }
 
-/* ─── ajustes ─── */
+/* ─── perfil: foto e apelido. Vale na hora neste aparelho; o banco leva para os outros ─── */
+const FOTO_OK=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const chPerfil=()=>'ibmec-perfil-'+(S.uid||'prof');
+const limpaPerfil=v=>({foto:v&&FOTO_OK.test(v.foto||'')?v.foto:'',apelido:String(v&&v.apelido||'').slice(0,40),modo:v&&['foto','letra'].includes(v.modo)?v.modo:''});
+function perfilLocal(){try{const v=JSON.parse(localStorage.getItem(chPerfil())||'null');return v?Object.assign(limpaPerfil(v),v.pend?{pend:true}:{}):{}}catch(e){return{}}}
+const guardaPerfil=()=>{try{localStorage.setItem(chPerfil(),JSON.stringify(S.perfil))}catch(e){}};
+/* o que ficou só no aparelho (sem internet ou com as regras antigas) sobe na próxima abertura */
+function recebePerfil(v){
+  if(S.previa)return;
+  if(S.perfil&&S.perfil.pend){if(S.uid&&!S.demo)S.loja.salvarPerfil(S.uid,S.perfil).then(()=>{delete S.perfil.pend;guardaPerfil()},()=>{});return}
+  if(v){S.perfil=limpaPerfil(v);guardaPerfil()}
+}
+async function salvaPerfil(p){
+  S.perfil=Object.assign(limpaPerfil(S.perfil),p,{pend:true});guardaPerfil();
+  if(S.demo||!S.uid||S.previa){delete S.perfil.pend;guardaPerfil();return true}
+  if(navigator.onLine===false)return false;
+  try{await Promise.race([S.loja.salvarPerfil(S.uid,S.perfil),new Promise((_,n)=>setTimeout(()=>n(new Error('demora')),8000))]);delete S.perfil.pend;guardaPerfil();return true}catch(e){return false}
+}
+const nomeConta=()=>S.papel==='prof'?'Prof. Fagner Dias':(S.minhaInsc&&S.minhaInsc.nome)||S.nomeG||'';
+const chamado=()=>S.previa?'':(S.perfil||{}).apelido||nomeConta().trim().split(/\s+/)[0]||'';
+const iniciais=n=>{const p=String(n||'').replace(/\(.*?\)/g,'').trim().split(/\s+/).filter(Boolean);return((p[0]||'')[0]||'').toUpperCase()+(p.length>1?p.at(-1)[0].toUpperCase():'')};
+const pessoa='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.500" r="4.200"/><path d="M3.500 21c0-4.700 3.800-7.500 8.500-7.500s8.500 2.800 8.500 7.500z"/></svg>';
+const rodela=(src,nome,n)=>`<span class="avt" style="--a:${n}px">${esc(iniciais(nome))||pessoa}${src?`<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">`:''}</span>`;
+function avatar(n,p){p=p||S.perfil||{};const src=S.previa||p.modo==='letra'?'':p.modo==='foto'&&p.foto?p.foto:S.papel==='prof'?IMG.rosto:S.fotoG||'';return rodela(src,S.previa?'':nomeConta(),n)}
+const avatarDe=(u,n)=>{const v=limpaPerfil((S.perfisP||{})[u]);return rodela(v.modo==='foto'?v.foto:'',nomeDe(u),n)};
+const apelidoDe=u=>limpaPerfil((S.perfisP||{})[u]).apelido;
+/* foto que não abre dá lugar às iniciais */
+app.addEventListener('error',e=>{if(e.target.matches&&e.target.matches('.avt img'))e.target.remove()},true);
+const btConta=()=>`<button class="hic conta" data-act="ajustes" aria-label="Sua conta e ajustes">${avatar(32)}</button>`;
+/* recorta em quadrado, um pouco acima do meio, onde o rosto costuma ficar */
+async function reduzFoto(f){
+  const u=URL.createObjectURL(f);
+  try{const im=new Image();im.src=u;await im.decode();const w=im.naturalWidth,h=im.naturalHeight,l=Math.min(w,h);if(!l)throw new Error('vazia');
+   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,256,256);g.imageSmoothingQuality='high';g.drawImage(im,(w-l)/2,(h-l)*.35,l,l,0,0,256,256);
+   for(const q of[.85,.7,.5,.3]){const d=c.toDataURL('image/jpeg',q);if(d.length<=58000)return d}throw new Error('grande')}
+  finally{URL.revokeObjectURL(u)}
+}
+/* outra pessoa entrou neste aparelho sem a anterior sair: a cópia guardada da primeira não serve */
+function trocouConta(uid){try{const a=localStorage.getItem('ibmec-uid');if(a&&a!==uid)Object.keys(localStorage).filter(k=>/^ibmec-(sync|inc|dia|guardadas)/.test(k)||/^ibmec-perfil/.test(k)&&!k.endsWith(uid)).forEach(k=>localStorage.removeItem(k));localStorage.setItem('ibmec-uid',uid)}catch(e){}}
+
+/* ─── conta e ajustes ─── */
+const deConta=()=>['ajustes','instalar','relatar'].includes(S.tela)||S.tela==='privacidade'&&S.voltaPriv==='ajustes';
+const liAj=(act,ic,t,s)=>`<button class="row" ${act}><div class="dt" style="color:var(--teal)">${ico(ic)}</div><div><div class="tt">${t}</div><div class="sb">${s}</div></div><div class="ic">›</div></button>`;
+const segAj=(k,ops,v)=>`<div class="seg">${ops.map(([x,l])=>`<button data-act="ajuste" data-k="${k}" data-v="${x}" class="${String(v)===String(x)?'on':''}" aria-pressed="${String(v)===String(x)}">${l}</button>`).join('')}</div>`;
+const TEMAS={'':'como o celular',light:'clara',dark:'escura'};
 function vAjustes(){
-  const a=ajuste(),p=(S.prefs&&S.prefs.tipos)||{},pr=S.prefs||{},prof=S.papel==='prof';
-  const seg=(k,ops,v)=>`<div class="seg">${ops.map(([x,l])=>`<button data-act="ajuste" data-k="${k}" data-v="${x}" class="${String(v)===String(x)?'on':''}">${l}</button>`).join('')}</div>`;
-  let h=`<h1>Ajustes</h1>`;
-  if(!prof){
-   h+=vLigarAlertas(true);
-   h+=`<div class="card"><h3 style="margin-bottom:6px">O que quer receber</h3>${CATS.map(([k,t,s])=>`<label class="opc lin2"><input type="checkbox" data-pref="${k}" ${p[k]===false?'':'checked'}><span>${t}${s?`<small>${s}</small>`:''}</span></label>`).join('')}
+  const s=S.ajSec,prof=S.papel==='prof';
+  if(s==='perfil')return vPerfil();if(s==='visual')return vVisual();if(s==='alertas'&&!prof)return vPrefsAlertas();if(s==='dados')return vMeusDados();if(s==='ajuda')return vAjuda();
+  const a=ajuste(),nm=S.previa?'Aluno da turma':nomeConta(),ins=S.minhaInsc||{},ap=(S.perfil||{}).apelido;
+  return `<button class="lk voltar" data-act="fechaconta">← Voltar</button><h1>Conta e ajustes</h1>
+  <button class="card perf" data-act="ajustes" data-s="perfil">${avatar(68)}<span class="f1"><b>${esc(nm)}</b>${ap?`<small>Como chamar: ${esc(ap)}</small>`:''}${S.email&&!S.previa?`<small>${esc(S.email)}</small>`:''}<small>${prof?'Central do professor':esc(D[S.disc].nome)}</small><span class="edt">Editar perfil</span></span></button>
+  <div>${liAj('data-act="ajustes" data-s="visual"',I.tela,'Aparência e leitura',`${MODELOS[modelo()].nome}, ${TEMAS[a.tema]}, voz a ${dec(a.vel,2).replace(/,?0+$/,'')}×`)}
+  ${prof?liAj('data-act="alertas"',I.sino,'Alertas','Avisos à turma, robô e quem recebe'):liAj('data-act="ajustes" data-s="alertas"',I.sino,'Alertas',S.notif==='ligado'?'Ligados neste aparelho':'O que receber e a que horas')}
+  ${liAj('data-act="ajustes" data-s="dados"',I.livro,'Dados e privacidade',prof?'O que o app guarda e quem vê':'Aulas guardadas, cópia dos seus dados')}
+  ${liAj('data-act="ajustes" data-s="ajuda"',I.quiz,'Ajuda',prof?'Como usar, compartilhar o app':'Como usar, instalar, relatar um problema')}</div>
+  ${S.previa||S.demo?'<p class="mut peq">Na prévia e na demonstração não há conta para trocar nem sair.</p>':`<div class="card"><h3>Entrar com outro e-mail</h3><p class="peq mut" style="margin:3px 0 11px">Você está com ${esc(S.email||'a sua conta Google')}. Ao sair ou trocar, a cópia guardada neste aparelho é apagada; o que está na sua conta continua lá.</p><div class="btns"><button class="btn" data-act="trocarconta">Trocar de conta</button><button class="btn err" data-act="sair">Sair da conta</button></div></div>`}
+  <p class="mut" style="font-size:12px;text-align:center">Versão ${VERSAO}</p>`;
+}
+const voltaAj=t=>`<button class="lk voltar" data-act="ajustes">← Conta e ajustes</button><h1>${t}</h1>`;
+function vPerfil(){
+  const p=Object.assign({},S.perfil,S.fotoN||{}),prof=S.papel==='prof',ins=S.minhaInsc||{},temFoto=p.modo==='foto'&&p.foto,off=S.previa?'disabled':'',padrao=prof||S.fotoG;
+  return voltaAj('Seu perfil')+`<div class="card pfoto">${avatar(112,p)}<div class="btns"><label class="btn file ${S.previa?'mut':''}">${temFoto?'Trocar a foto':'Escolher uma foto'}<input type="file" accept="image/*" id="pf-foto" aria-label="Escolher uma foto" ${off}></label>
+   ${padrao&&p.modo?`<button class="btn lin" data-act="modofoto" data-v="" ${off}>${prof?'Usar o desenho do app':'Usar a foto do Google'}</button>`:''}${p.modo!=='letra'&&(temFoto||padrao)?`<button class="btn lin" data-act="modofoto" data-v="letra" ${off}>Ficar sem foto</button>`:''}</div>
+   <p class="peq mut">${prof?'A foto aparece só para você.':'Só você e o professor veem a foto.'}</p></div>
+  <div class="campo"><label for="pf-ap">Como quer ser chamado?</label><input type="text" id="pf-ap" maxlength="40" autocomplete="nickname" placeholder="${esc(nomeConta().trim().split(/\s+/)[0]||'')}" value="${esc(S.f['pf-ap']??p.apelido??'')}"></div>
+  <button class="btn pri" data-act="salvarperfil" ${off}>Salvar</button>
+  ${prof||S.previa?'':`<div class="card"><h3 style="margin-bottom:4px">Dados da matrícula</h3><table class="dad"><tbody><tr><th>Nome</th><td>${esc(ins.nome||'')}</td></tr><tr><th>Matrícula</th><td>${esc(ins.matricula||'')}</td></tr><tr><th>Disciplina</th><td>${esc(D[S.disc].nome)}</td></tr>${S.email?`<tr><th>E-mail</th><td>${esc(S.email)}</td></tr>`:''}</tbody></table><p class="peq mut" style="margin-top:9px">Presença e nota dependem destes dados, então quem corrige é o professor.</p><button class="lk" data-act="pedirdado" data-q="corrigir">Pedir uma correção</button></div>`}`;
+}
+function vVisual(){
+  const a=ajuste();
+  return voltaAj('Aparência e leitura')+vEscolheModelo()+`<div class="card"><h3 style="margin-bottom:8px">Claro ou escuro</h3>${segAj('tema',[['light','Claro'],['dark','Escuro'],['','Como o celular']],a.tema)}</div>
+  <div class="card"><h3 style="margin-bottom:8px">Tamanho do texto</h3>${segAj('z',[[1,'Normal'],[1.12,'Maior'],[1.25,'Bem maior']],a.z)}</div>
+  <div class="card"><h3 style="margin-bottom:8px">Velocidade da voz</h3>${segAj('vel',[[.75,'0,75×'],[1,'1×'],[1.25,'1,25×'],[1.5,'1,5×'],[1.75,'1,75×']],a.vel)}<p class="peq mut" style="margin-top:8px">Vale para as pílulas e o esquenta.</p></div>
+  <p class="peq mut">Estas escolhas ficam neste aparelho.</p>`;
+}
+function vPrefsAlertas(){
+  const p=(S.prefs&&S.prefs.tipos)||{},pr=S.prefs||{};
+  return voltaAj('Alertas')+vLigarAlertas(true)+`<div class="card"><h3 style="margin-bottom:6px">O que quer receber</h3>${CATS.map(([k,t,s])=>`<label class="opc lin2"><input type="checkbox" data-pref="${k}" ${p[k]===false?'':'checked'}><span>${t}${s?`<small>${s}</small>`:''}</span></label>`).join('')}
    <label class="opc lin2"><input type="checkbox" id="pf_rev" ${p.revisao===true?'checked':''}><span>Lembrete da revisão do dia<small>Só nos dias em que você ainda não revisou. Para sozinho se você ignorar cinco seguidos.</small></span></label>
    <div class="campo" style="margin:2px 0 8px 30px;width:auto"><label for="pf_hora" class="mut">Horário da revisão</label><select id="pf_hora" style="max-width:130px">${[8,12,17,19,20].map(x=>`<option value="${x}"${(pr.hora||19)===x?' selected':''}>${x}h</option>`).join('')}</select></div>
    <label class="opc lin2"><input type="checkbox" id="pf_mail" ${pr.email===true?'checked':''}><span>Se os alertas não chegarem, mandar por e-mail<small>Só provas, prazos e avisos do professor, para ${esc(S.email||'o e-mail da sua conta')}. As mensagens saem marcadas como automáticas.</small></span></label>
    <button class="btn pri" style="margin-top:8px" data-act="salvarprefs" ${S.previa?'disabled':''}>Salvar</button></div>`;
-  }
-  h+=`<div class="card"><h3 style="margin-bottom:8px">Tamanho do texto</h3>${seg('z',[[1,'Normal'],[1.12,'Maior'],[1.25,'Bem maior']],a.z)}<h3 style="margin:16px 0 8px">Aparência</h3>${seg('tema',[['','Como o celular'],['light','Clara'],['dark','Escura']],a.tema)}<h3 style="margin:16px 0 8px">Velocidade da voz</h3>${seg('vel',[[.75,'0,75×'],[1,'1×'],[1.25,'1,25×'],[1.5,'1,5×'],[1.75,'1,75×']],a.vel)}<p class="peq mut" style="margin-top:6px">Vale para as pílulas e o esquenta.</p></div>`;
-  const li=(act,ic,t,s)=>`<button class="row" ${act}><div class="dt" style="color:var(--teal)">${ico(ic)}</div><div><div class="tt">${t}</div><div class="sb">${s}</div></div><div class="ic">›</div></button>`;
-  h+=`<div>${PL.uso?li('data-act="uso"',I.pil,'Como usar o app',PIL.tempo('uso').replace(/ s$/,'')+', com a voz do professor'):''}${prof?'':li('data-act="instalar"',I.tela,'Instalar o app',instalado()?'Já está na tela inicial':'Abre com um toque')}${prof?'':li('data-act="relatar"',I.lapis,'Relatar um problema','Algo não abriu ou está errado')}${li('data-act="privacidade"',I.livro,'Como seus dados são usados','Quem vê e por quanto tempo fica')}</div>`;
-  return h+(S.previa||S.demo?'':sairBtn())+`<p class="mut" style="font-size:12px;text-align:center">Versão ${VERSAO}</p>`;
 }
-function vRelatar(){return `<button class="lk voltar" data-act="ajustes">← Ajustes</button><h1>Relatar um problema</h1><p class="peq mut">O professor recebe o relato com o tipo do seu aparelho. Dúvida sobre a matéria vai em Mural › Dúvidas.</p><div class="campo"><label for="rl">O que aconteceu?</label><textarea id="rl" rows="5" maxlength="1200" placeholder="Ex.: toquei em Abrir na Lista 2 e o arquivo pediu permissão.">${esc(S.f.rl||'')}</textarea></div><button class="btn pri" data-act="enviarrelato" ${S.previa?'disabled':''}>Enviar</button>`}
+function vMeusDados(){
+  const prof=S.papel==='prof',g=Object.keys(guardadas()).filter(id=>AI[id]&&AI[id].d===S.disc).sort();
+  return voltaAj('Dados e privacidade')+(prof?'':`<div class="card"><h3>Aulas guardadas neste aparelho</h3>${g.length?`<p class="peq mut" style="margin:3px 0 10px">${g.length===1?'Uma aula abre':g.length+' aulas abrem'} sem internet: ${g.map(id=>'Aula '+AI[id].n).join(', ')}.</p><button class="btn" data-act="tiraguardadas">Apagar do aparelho</button>`:'<p class="peq mut" style="margin-top:3px">Nenhuma ainda. No fim de cada aula há o botão “Guardar para usar sem internet”.</p>'}</div>
+  <div class="card"><h3>Cópia dos seus dados</h3><p class="peq mut" style="margin:3px 0 10px">Cadastro, presenças, respostas, entregas, mensagens, notas e caderno, em um arquivo.</p><button class="btn" data-act="meusdados" ${S.previa?'disabled':''}>Baixar a cópia</button></div>`)+
+  `<div>${liAj('data-act="privacidade"',I.livro,'Como seus dados são usados','Quem vê e por quanto tempo fica')}${prof||S.previa?'':liAj('data-act="pedirdado" data-q="excluir"',I.mural,'Pedir a exclusão dos dados','Abre a conversa com o professor, com o pedido escrito')}</div>`;
+}
+function vAjuda(){
+  const prof=S.papel==='prof';
+  return voltaAj('Ajuda')+`<div>${PL.uso?liAj('data-act="uso"',I.pil,'Como usar o app',PIL.tempo('uso').replace(/ s$/,'')+', com a voz do professor'):''}${prof?liAj('data-act="convite"',I.turma,'Convidar a turma','Endereço, QR e mensagem pronta'):liAj('data-act="instalar"',I.casa,'Instalar o app',instalado()?'Já está na tela inicial':'Abre com um toque')+liAj('data-act="relatar"',I.lapis,'Relatar um problema','Algo não abriu ou está errado')+liAj('data-act="tab" data-t="msg" data-s="prof"',I.mural,'Falar com o professor','Conversa particular no Mural')}</div>${insta()}`;
+}
+/* os alertas desta conta deixam de vir para este aparelho; sem internet, não segura a saída */
+const soltaAparelho=()=>Promise.race([idAparelho().then(i=>S.loja.tirarAparelho(i)).catch(()=>{}),new Promise(s=>setTimeout(s,2500))]);
+/* ações da conta */
+const ACOES_CONTA={
+ fechaconta(){const v=S.ajVolta||{t:'inicio'};S.tela=v.t;if(v.a)S.aula=v.a;S.ajSec='';S.f={};render();scrollTo(0,0)},
+ modofoto(d){lerF();S.fotoN={modo:d.v,foto:''};render()},
+ async salvarperfil(d,b){b.disabled=true;const p=Object.assign({apelido:val('pf-ap').slice(0,40)},S.fotoN||{}),ok=await salvaPerfil(p);S.fotoN=null;S.f={};if(S.tela==='ajustes'){S.ajSec='';render();scrollTo(0,0)}toast(ok?'Perfil salvo.':'Salvo neste aparelho. O app tenta enviar de novo na próxima vez que abrir.')},
+ async tiraguardadas(){try{localStorage.removeItem('ibmec-guardadas');if(window.caches)await caches.delete('ibmec-midia')}catch(e){}render();toast('Aulas apagadas do aparelho.')},
+ meusdados(){const p=Object.assign({},S.perfil);delete p.pend;const o={geradoEm:new Date().toISOString(),conta:{email:S.email||'',codigo:S.uid},cadastro:S.minhaInsc,perfil:p,presencas:S.minhasPres,quizzes:S.minhas,revisoes:S.rev,entregas:S.minhasEnt,mensagens:S.conv,duvidas:Object.values(S.duv).filter(x=>x.uid===S.uid),avaliacoesDasAulas:S.minhasAv,questionarios:S.meusQ,materiaisAbertos:S.aber,notas:S.nota,grupo:S.grupo,caderno:S.cad,alertas:S.prefs};baixar(new Blob([JSON.stringify(o,(k,v)=>v&&typeof v.toMillis==='function'?new Date(v.toMillis()).toISOString():v,1)],{type:'application/json'}),'Meus dados '+D[S.disc].curto+' '+hoje()+'.json')},
+ pedirdado(d){S.tela='msg';S.sub='prof';S.f={msg:d.q==='excluir'?'Professor, peço a exclusão dos meus dados do app.':'Professor, preciso corrigir meu cadastro no app. O certo é: '};render();const e=document.getElementById('msg');if(e){e.scrollIntoView({block:'center'});e.focus()}},
+ /* a janela do Google abre na hora do toque; se a pessoa desistir, continua na conta em que estava */
+ async trocarconta(d,b){
+  const F=S.F;if(!F)return;const antes=S.uid,p=new F.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});S.trocando=true;b.disabled=true;
+  const tk=meuToken,volta=()=>{S.trocando=false;b.disabled=false;if(tk)ligarNotif(false).catch(()=>{})};
+  try{const j=F.signInWithPopup(F.auth,p);if(tk)soltaAparelho();const r=await j;if(r.user.uid===antes){volta();return toast('Você já está nessa conta.')}
+   toast('Entrando com '+(r.user.email||'a outra conta')+'…');pararFala();paraEscutas();tiraFaixa();selo(0);await limpaAparelho();location.reload()}
+  catch(e){volta();const c=e&&e.code||'';if(/popup-closed|cancelled-popup/.test(c))return;if(/popup-blocked|operation-not-supported/.test(c)){toast('O navegador bloqueou a janela do Google. Toque em Sair da conta e entre com o outro e-mail.')}else toast('Não foi possível trocar agora. Confira a internet.')}}
+};
+app.addEventListener('change',async e=>{const c=e.target;if(c.id!=='pf-foto'||!c.files||!c.files[0])return;const f=c.files[0];lerF();try{S.fotoN={modo:'foto',foto:await reduzFoto(f)};render();toast('Toque em Salvar para ficar com esta foto.')}catch(x){toast('Este arquivo não abriu como foto. Escolha outro.')}});
+function vRelatar(){return `<button class="lk voltar" data-act="ajustes" data-s="ajuda">← Ajuda</button><h1>Relatar um problema</h1><p class="peq mut">O professor recebe o relato com o tipo do seu aparelho. Dúvida sobre a matéria vai em Mural › Dúvidas.</p><div class="campo"><label for="rl">O que aconteceu?</label><textarea id="rl" rows="5" maxlength="1200" placeholder="Ex.: toquei em Abrir na Lista 2 e o arquivo pediu permissão.">${esc(S.f.rl||'')}</textarea></div><button class="btn pri" data-act="enviarrelato" ${S.previa?'disabled':''}>Enviar</button>`}
 
 /* ─── preparo para a prova ─── */
 function provaPerto(d){return L.find(x=>x.d===d&&x.kind==='prova'&&!x.op&&dias(x.date)>=0&&dias(x.date)<=14)}
@@ -2930,6 +3035,7 @@ function sincronizaAgenda(){
 }
 
 /* ─── ações da versão 4 ─── */
+Object.assign(on,ACOES_CONTA);
 const voltaPara=()=>{const v=S.volta||{t:'inicio'};S.tela=v.t;if(v.a)S.aula=v.a;S.f={};render();scrollTo(0,0)};
 const abreTela=t=>{if(!['alertas','ajustes','busca','instalar','relatar'].includes(S.tela))S.volta={t:S.tela,a:S.aula};S.tela=t;S.f={};render();scrollTo(0,0)};
 async function presencaPorLink(b){
@@ -2949,14 +3055,14 @@ Object.assign(on,{
  },
  alsec(d){S.alSec=d.f;render();scrollTo(0,0)},
  iralerta(d){if(S.papel==='prof'){if(d.ir==='turmas'){S.turma='pendentes';return on.tab({t:'turmas'})}if(d.ir==='relatos')return on.relatos()}irPara(d.ir)},
- async ajustes(){if(S.papel==='aluno'&&!S.previa)S.notif=await estadoNotif();abreTela('ajustes')},
+ async ajustes(d){if(S.papel==='aluno'&&!S.previa)S.notif=await estadoNotif();if(!deConta())S.ajVolta={t:S.tela,a:S.aula};S.ajSec=d&&d.s||'';S.fotoN=null;S.tela='ajustes';S.f={};render();scrollTo(0,0)},
  busca(){S.busca='';abreTela('busca');setTimeout(()=>{const e=document.getElementById('bq');if(e)e.focus()},60)},
- instalar(){S.volta=['alertas','ajustes','instalar'].includes(S.tela)?{t:'ajustes'}:{t:S.tela,a:S.aula};S.tela='instalar';render();scrollTo(0,0)},
+ instalar(){S.volta=['ajustes','instalar'].includes(S.tela)?{t:'ajustes'}:{t:S.tela,a:S.aula};S.tela='instalar';render();scrollTo(0,0)},
  voltarde(){voltaPara()},
  async instalaragora(){const e=S.instEv;if(!e)return;e.prompt();try{const r=await e.userChoice;if(r&&r.outcome==='accepted')marcaPasso('instalar')}catch(x){}S.instEv=null;render()},
  relatar(){S.tela='relatar';S.f={};render();scrollTo(0,0)},
  async enviarrelato(d,b){const t=val('rl');if(t.length<8)return toast('Conte um pouco mais do que aconteceu.');b.disabled=true;
-  try{await S.loja.relatar({uid:S.uid,d:S.disc||'',tipo:'relato',texto:t.slice(0,1200),onde:(S.volta&&S.volta.t)||'',aparelho:sistema(),versao:VERSAO});S.f={};S.tela='ajustes';render();toast('Relato enviado. Obrigado!')}catch(e){b.disabled=false;toast('Não foi possível enviar. Confira a internet.')}},
+  try{await S.loja.relatar({uid:S.uid,d:S.disc||'',tipo:'relato',texto:t.slice(0,1200),onde:(S.volta&&S.volta.t)||'',aparelho:sistema(),versao:VERSAO});S.f={};S.tela='ajustes';S.ajSec='ajuda';render();toast('Relato enviado. Obrigado!')}catch(e){b.disabled=false;toast('Não foi possível enviar. Confira a internet.')}},
  async reverealerta(){S.notif=await estadoNotif();if(S.notif==='desligado'||S.notif==='ligado'){const ok=await ligarNotif(true).catch(()=>false);S.notif=await estadoNotif();toast(ok?'Alertas ligados neste aparelho.':'Ainda bloqueado neste aparelho.')}else toast('Ainda bloqueado neste aparelho.');render()},
  async testaralerta(){try{const r=await navigator.serviceWorker.ready;await r.showNotification('Teste do app',{body:'Se você está vendo isto, os alertas chegam neste aparelho.',icon:'icone-192.png',badge:'selo-96.png',tag:'teste',data:{ir:'alertas'}})}catch(e){toast('Este aparelho não mostrou o teste.')}},
  async testeprof(){try{const r=await enviarPush([S.uid],{titulo:'Teste do app',corpo:'O envio pelo Firebase está funcionando.',ir:'alertas',tag:'teste'});toast(r.ok?'Teste enviado. Deve chegar em segundos.':r.total?'Não chegou: '+(r.erro||'aparelho desligado')+'.':'Ligue os alertas neste aparelho antes.')}catch(e){toast('Envio cancelado.')}},
@@ -3066,6 +3172,7 @@ function ligaEscutas(){
   /* caderno aberto em dois aparelhos: um acompanha o outro */
   const so=c=>JSON.stringify(['notas','favs','vistas','cartas','nivel'].map(k=>c&&c[k]||{}));
   on_('caderno/'+u,v=>{if(!v||so(v)===so(S.cad))return false;S.cad=v});
+  on_('perfis/'+u,v=>{if(!v||S.perfil.pend||['foto','apelido','modo'].every(k=>(v[k]||'')===(S.perfil[k]||'')))return false;recebePerfil(v)});
   on_('users/'+u,v=>{const sai=()=>{paraEscutas();entradaAluno()};if(v&&(v.status!=='autorizado'||v.disciplina!==d))sai();else if(!v&&navigator.onLine!==false)Lj.inscricao(u).then(x=>{if(!x&&S.uid===u)sai()},()=>{});return false});
   const uc=Lj.ouvirLista('mensagens','uid',u,o=>{if(S.uid!==u||S.previa)return;const n=Object.values(o||{}).sort((a,b)=>(ms(a.quando)||9e15)-(ms(b.quando)||9e15));if(n.length===S.conv.length&&JSON.stringify(n.map(x=>x.texto))===JSON.stringify(S.conv.map(x=>x.texto))){S.conv=n;return}S.conv=n;redesenha()});if(uc)ESCUTAS.push(uc);
 }
@@ -3080,7 +3187,7 @@ function ligaEscutasProf(){
 }
 /* ao sair da conta, apaga a cópia guardada: vale para computador de laboratório */
 async function limpaAparelho(){
-  try{Object.keys(localStorage).filter(k=>/^ibmec-(sync|inc|dia|guardadas|prof)/.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}
+  try{Object.keys(localStorage).filter(k=>/^ibmec-(sync|inc|dia|guardadas|prof|perfil|uid)/.test(k)).forEach(k=>localStorage.removeItem(k));if(window.caches)await caches.delete('ibmec-midia')}catch(e){}
   const F=S.F;if(!F||!F.terminate)return;try{await F.terminate(F.db);await F.clearIndexedDbPersistence(F.db)}catch(e){}location.reload();
 }
 /* tela de espera: entra sozinho quando o professor autoriza */
@@ -3273,10 +3380,13 @@ const figura=(id,w,h,o)=>desenho((CAPAS[id]||{}).f,w,h,o);
 /* ════════ Versão 5: modelos de visual ════════
    Cada modelo tem letra, cor e estrutura próprias. O app é o mesmo: muda a capa, o topo das telas, a lista, a barra de baixo e a pele das pílulas. */
 const MODELOS={
- lousa:{n:9,nome:'Lousa',aba:'Quadro',tema:'#1F4C40',sub:'Quadro verde, no padrão dos slides'}
+ lousa:{n:9,nome:'Lousa',aba:'Quadro',tema:['#1F4C40','#1F4C40'],sub:'Quadro verde, no padrão dos slides'},
+ caderno:{n:3,nome:'Caderno',aba:'Capa',tema:['#FAD0B8','#211713'],sub:'Página de jornal, com letra de imprensa'},
+ grade:{n:10,nome:'Grade',aba:'Início',tema:['#FFFFFF','#0A0A0A'],sub:'Branco, preto e vermelho, sem enfeite'}
 };
 const MODELO_PADRAO='lousa',HORA='8h';
-const modelo=()=>MODELO_PADRAO;
+const modelo=()=>ajuste().modelo||MODELO_PADRAO;
+const escuro=()=>{const t=ajuste().tema;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 
 /* ícones cheios */
 const cheio=(d,n=24)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -3414,7 +3524,7 @@ const HOME5={
   <section class="hv-s"><button class="hv-a" ${a.abre}>${a.x?`<span class="n"><b>${pd(a.x.date).getDate()}</b><small>${M[pd(a.x.date).getMonth()]}, ${HORA}</small></span>`:''}<span><b>${esc(a.tipo==='aula'?a.x.title:a.tipo==='prova'?a.rot:'O material continua aqui')}</b><small>${a.tipo==='aula'?esc(cap1(a.rot))+'.'+(F.prova?' '+nomeProva(F.prova.x)+' em '+F.prova.n+' dias.':''):esc(a.s)}</small></span></button>`},
  lousa(a){
   const F=fatos(),T=afazeres(a,F),lg=a.tipo==='aula'?a.x.title:a.m,cx=ok=>`<svg width="26" height="26" viewBox="0 0 25 25" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4 C 9 3 17 4 21.500 3.500 C 22 9 21 16 21.500 21.500 C 15 22 9 21 3.500 21.500 C 4 15 3 9 3 4z" stroke="currentColor" stroke-width="2.600"/>${ok?'<path d="M7 12 L11.500 17 L23 1" stroke="var(--teal)" stroke-width="3.400"/>':''}</svg>`;
-  return `<section class="hl"><div class="qd"><div class="hl-t"><span>${D[S.disc].curto}, ${hoje().split('-').reverse().join('/')}</span>${icones5()}</div>
+  return `<section class="hl"><div class="qd"><div class="hl-t"><span>${D[S.disc].curto}, ${hoje().split('-').reverse().slice(0,2).join('/')}</span>${icones5()}</div>
   <button class="hl-h" ${a.abre}><span>${esc(a.tipo==='aula'?cap1(quandoAula(a.x)):a.rot)}</span><h1 class="${lg.length>40?'longa':''}">${esc(lg)}</h1>${tracoC()}</button>
   <div class="hl-f"><div class="giz">${figDia(a,350,186,{giz:1,semleg:1})}</div></div><p class="assina">Prof. Dr. Fagner Dias</p></div>
   <p class="hl-q"><span>${esc(a.tipo==='aula'?a.m:a.s)}</span></p>
@@ -3423,7 +3533,7 @@ const HOME5={
  grade(a){
   const F=fatos(),x=a.x,dt=x?pd(x.date):pd(hoje()),nova=(n,t,act,v)=>`<button ${act}><b class="${v?'v':''}">${n}</b><span>${esc(t)}</span></button>`,al=novosAlertas();
   const q=[a.tipo==='aula'&&visivel(a.id)?nova(tempoC(a.id),'Pílula: '+a.m.charAt(0).toLowerCase()+a.m.slice(1),`data-act="pilula" data-a="${a.id}"`,1):a.tipo==='aula'?nova(a.g,a.m,a.abre,1):a.tipo==='prova'?nova(a.prep.firme+'/'+a.tot,'aulas firmes',a.abre,1):'',F.lista?nova(F.lista.n,F.lista.q?'questões na '+F.lista.nome:F.lista.t,F.lista.act):'',F.revisao?nova(3,'perguntas para revisar',F.revisao.act):F.tarefa?nova(F.tarefa.n,F.tarefa.t,F.tarefa.act):''].filter(Boolean);
-  return `<section class="hg"><div class="hg-t"><button class="hg-n" ${a.abre} aria-label="${x?longo(x.date):''}">${dt.getDate()}</button><div class="hg-d"><p><b>${Ml[dt.getMonth()]}<br>${W[dt.getDay()]}<br>${HORA}</b></p><button data-act="busca" aria-label="Buscar">${icg('busca',23)}<span>Buscar</span></button><button data-act="alertas">${icg('sino',23)}<span class="${al?'v':''}">${al?al+(al>1?' alertas':' alerta'):'Alertas'}</span></button></div></div>
+  return `<section class="hg"><div class="hg-t"><button class="hg-n" ${a.abre} aria-label="${x?longo(x.date):''}">${dt.getDate()}</button><div class="hg-d"><p><b>${Ml[dt.getMonth()]}<br>${W[dt.getDay()]}<br>${HORA}</b></p><button data-act="busca" aria-label="Buscar">${icg('busca',23)}<span>Buscar</span></button><button data-act="alertas">${icg('sino',23)}<span class="${al?'v':''}">${al?al+(al>1?' alertas':' alerta'):'Alertas'}</span></button><button data-act="ajustes" aria-label="Sua conta e ajustes">${avatar(26)}<span>Conta</span></button></div></div>
   <button class="hg-h" ${a.abre}><h1>${esc(a.tipo==='aula'?x.title:a.tipo==='prova'?nomeProva(x)+': '+a.m.toLowerCase():a.m)}</h1>${icg('seta',26)}</button>
   <div class="hg-3 c${q.length}">${q.join('')}</div>
   <div class="hg-l">${proximas(a,6).filter(x=>x.kind!=='prova').slice(0,5).map(x=>x.kind==='feriado'?`<p class="off"><b>${diaMes(x.date)}</b><span>${esc(x.title.replace(' · ',', '))}</span></p>`:`<button ${abrirA(x.id)}><b>${diaMes(x.date)}</b><span>${esc(x.title)}</span></button>`).join('')}</div>
@@ -3535,7 +3645,7 @@ Object.assign(on,{
  async salva5(d,b){const v=!((S.cad&&S.cad.favs)||{})[d.k];b.classList.toggle('on',v);b.querySelector('span').textContent=v?'Salva':'Salvar';await salvaCad({favs:{[d.k]:v}});toast(v?'Guardada no seu caderno.':'Tirada do caderno.')},
  async enviar5(d){const x=AI[d.a],u=linkApp('aula-'+x.id),t='Aula '+x.n+' de '+D[x.d].nome+': '+x.title;try{if(navigator.share)await navigator.share({title:t,text:t,url:u});else{await navigator.clipboard.writeText(t+'\n'+u);toast('Link da aula copiado.')}}catch(e){if(!e||e.name!=='AbortError')toast('Não deu para enviar agora.')}},
  modelo(d){marcaPasso('modelo');trocaModelo(d.m,true)},
- async irmodelo(){await on.ajustes();const e=app.querySelector('.esco');if(e)e.scrollIntoView({block:'center'})}
+ async irmodelo(){await on.ajustes({s:'visual'});const e=app.querySelector('.esco');if(e)e.scrollIntoView({block:'center'})}
 });
 /* troca sem sair da tela */
 function trocaModelo(m,fica){
@@ -3545,7 +3655,7 @@ function trocaModelo(m,fica){
 /* escolha do aluno, nos Ajustes */
 function vEscolheModelo(){
   const m=modelo();
-  return `<div class="card esco"><h3>Modelo do app</h3><p class="peq mut" style="margin:2px 0 10px">Muda a letra, as cores e o jeito das telas. O conteúdo é o mesmo.</p><div class="escm">${Object.entries(MODELOS).map(([k,o])=>`<button data-act="modelo" data-m="${k}" class="${k===m?'on':''}" aria-pressed="${k===m}"><img src="img/modelo-${k}.webp" alt="" width="180" height="320" loading="lazy"><b>${o.nome}</b></button>`).join('')}</div></div>`;
+  return `<div class="card esco"><h3>Modelo do app</h3><p class="peq mut" style="margin:2px 0 10px">${MODELOS[m].sub}. O conteúdo é o mesmo nos três.</p><div class="escm">${Object.entries(MODELOS).map(([k,o])=>`<button data-act="modelo" data-m="${k}" class="${k===m?'on':''}" aria-pressed="${k===m}"><img src="img/modelo-${k}${escuro()?'-escuro':''}.webp" alt="" width="180" height="320"><b>${o.nome}</b></button>`).join('')}</div></div>`;
 }
 
 /* ════════ Demonstração: barra de teste dos modelos ════════ */
@@ -3568,8 +3678,8 @@ async function mudaTeste(k,v){
 }
 async function entraDemo(){
   RELOGIO.acerta();S.loja=loja(bancoDemo(),false);S.demo=true;S.q={};S.cal=null;S.cart=null;S.revAtual=null;S.simul=null;S.tela='inicio';S.previa=false;S.quizzes={};
-  if(TESTE.papel==='prof'){S.papel='prof';S.uid=null;S.disc=null;await Promise.all([carregaComum(),carregaTurma()]);render();scrollTo(0,0)}
-  else{S.papel='aluno';S.uid=DEMO_ALUNO[TESTE.disc];S.email='';await entradaAluno();scrollTo(0,0)}
+  if(TESTE.papel==='prof'){S.papel='prof';S.uid=null;S.disc=null;S.perfil={};await Promise.all([carregaComum(),carregaTurma()]);render();scrollTo(0,0)}
+  else{S.papel='aluno';S.uid=DEMO_ALUNO[TESTE.disc];S.email='';S.perfil=perfilLocal();await entradaAluno();scrollTo(0,0)}
   barraTeste();
 }
 /* dados de exemplo para a data escolhida: o que já aconteceu, aconteceu */
